@@ -33,6 +33,7 @@ MAX_TOKENS_RAUS = 12000
 DS_MODEL = 'deepseek-flash'
 DS_NICHT = ['zeit']                      # Kundencode geht nicht an DeepSeek
 DS_REIN, DS_RAUS = 0.30, 1.20            # Stosszeit-Preis, also eher zu hoch gerechnet
+DS_MAX_TOKENS = 48000                    # Denk-Modell: Reasoning braucht Platz, sonst leere Antwort
 # Nie ans Modell schicken:
 TABU = re.compile(r'(^|/)(\.env[^/]*|id_rsa[^/]*|id_ed25519[^/]*|[^/]*\.(pem|key|p12|pfx|jks|keystore|sql|gz|zip|sqlite3?|db|log|token)|[^/]*\.bak[^/]*|package-lock\.json|[^/]*\.min\.(js|css))$', re.I)
 GEHEIM = re.compile(r'(ghp_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xai-\w{20,}|AKIA[0-9A-Z]{16}|-----BEGIN[^\n]*PRIVATE KEY-----|(?i:(?:password|passwd|secret|token|api[_-]?key|db_pass)\w*["\']?\s*(?:=>|[:=])\s*["\']?)[^\s"\',;]{8,})')
