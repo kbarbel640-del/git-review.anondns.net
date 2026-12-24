@@ -4,8 +4,8 @@
 Holt einen wartenden Auftrag vom Dashboard, prueft den PR mit GLM oder
 DeepSeek und meldet das Ergebnis ans Dashboard zurueck. Kein Kommentar
 an GitHub, kein Merge. Auto-Reviewer bleibt an; manuelle Laeufe zaehlen
-in dieselbe State-Datei und dieselben Deckel wie er (5 Versuche/Tag,
-2 pro PR und Tag, 1 Dollar/Monat, Diff max. 60.000 Zeichen) und teilen
+in dieselbe State-Datei und dieselben Deckel wie er (20 Versuche/Tag,
+3 pro PR und Tag, 5 Dollar/Monat, Diff max. 60.000 Zeichen) und teilen
 sich seine Sperrdatei, damit nie zwei Laeufe gleichzeitig anfassen.
 
 Diff-Aufbereitung, Prompt, Preise und Deckel-Logik sind aus

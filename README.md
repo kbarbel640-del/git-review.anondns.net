@@ -11,12 +11,11 @@ Reviewer-Stände (frisch/veraltet) und Review-Knopf mit GLM/DeepSeek.
 - **Sync läuft** auf Server01 alle 10 Minuten (`sync-prs.py`): holt offene
   PRs von GENESIS, zeit, spectra, SayHiDashBoard_v3 und trading und
   schiebt sie über den token-geschützten Import-Endpunkt ins Dashboard.
-- **Phase B gebaut, nicht gemergt/deployed** (Branch
-  `feat/phase-b-review-knopf`): GLM- und DeepSeek-Knopf je PR-Zeile,
-  Warteschlange in SQLite, Runner für Server01, gemeinsamer Kostendeckel
-  mit dem Auto-Reviewer (der bleibt an), Ergebnis nur im Dashboard,
-  DeepSeek nicht für zeit (Kundencode). Merge, Deploy und
-  Runner-Installation entscheidet Christian getrennt.
+- **Phase B live** (gemergt via PR #1 am 24.12.2026): GLM- und
+  DeepSeek-Knopf je PR-Zeile, Warteschlange in SQLite, Ergebnis nur im
+  Dashboard, DeepSeek nicht für zeit (Kundencode). Der Runner auf
+  Server01 holt die Aufträge ab, der Auto-Reviewer bleibt an. Gemeinsamer
+  Kostendeckel (PR #2): 20 Versuche/Tag, 3 pro PR und Tag, 5 Dollar/Monat.
   Siehe `docs/git-review-phase-b-plan-v1.md`.
 
 ## Dateien
