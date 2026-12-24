@@ -113,12 +113,38 @@ function statusText(string $status): string {
         'fehlgeschlagen' => 'fehlgeschlagen'][$status] ?? $status;
 }
 function kurz(?string $text, int $max = 90): string {
-    $text = trim(preg_replace('/\s+/', ' ', (string)$text));
+    $text = (string)$text;
+    // Markdown-Reste aus Modellantworten entfernen, Auszug bleibt lesbar.
+    $text = preg_replace('/\[([^\]]+)\]\([^)]*\)/', '$1', $text);
+    $text = str_replace(['`', '**', '__'], '', $text);
+    $text = preg_replace('/(^|\s)#{1,6}\s+/', '$1', $text);
+    $text = preg_replace('/(^|\s)[>*-]\s+/', '$1', $text);
+    $text = trim(preg_replace('/\s+/', ' ', $text));
     if (mb_strlen($text) <= $max) { return $text; }
     $teil = mb_substr($text, 0, $max);
     $grenze = mb_strrpos($teil, ' ');
     if ($grenze !== false && $grenze > 30) { $teil = mb_substr($teil, 0, $grenze); }
     return rtrim($teil, " ,.;:") . ' …';
+}
+function fehlerKurz(?string $text): string {
+    $text = kurz($text, 160);
+    // Sperr-Grund: technische Kette mit zweiter Zeitangabe auf den Kern bringen.
+    if (str_contains($text, 'gesperrt')) {
+        $grund = '';
+        if (preg_match('/: ([^:]{3,40})\s*…?$/', $text, $m)) { $grund = trim($m[1]); }
+        return 'Modell gesperrt' . ($grund !== '' ? ' (' . $grund . ')' : '');
+    }
+    // Zeitangaben und Repo-Pfade aus der Kurzform nehmen, Details stehen
+    // vollstaendig auf der Ergebnis-Seite.
+    $text = preg_replace('/\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}( Uhr)?/', '', $text);
+    $text = preg_replace('/Fehler bei \S+:\s*/', '', $text);
+    $text = trim(preg_replace('/\s+/', ' ', $text), " :·");
+    return kurz($text, 70);
+}
+function centText(float $usd): string {
+    $cent = $usd * 100;
+    $stellen = $cent > 0 && $cent < 1 ? 2 : 0;
+    return 'ca. ' . number_format($cent, $stellen, ',', '.') . ' Cent';
 }
 function reviewStatusText(string $state): string {
     return ['APPROVED' => 'freigegeben', 'CHANGES_REQUESTED' => 'Änderungen gewünscht',
@@ -137,6 +163,9 @@ function page(string $title, string $body): void {
         . 'a.quiet{color:#a8c8e8;font-size:14px;white-space:nowrap}'
         . 'input,button{font-size:15px;padding:8px 12px;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee}'
         . 'button{background:#24507a;cursor:pointer;min-width:148px}'
+        . 'button:hover:not(:disabled){background:#2d639a}'
+        . 'button.secondary{background:#222;color:#c9c9c9;border-color:#3a3a3a;min-width:0}'
+        . 'button.secondary:hover{background:#2b2b2b}'
         . 'button:disabled{background:#2c2c2c;color:#888;cursor:not-allowed}'
         . '.card{background:#1a1a1a;border:1px solid #333;border-radius:12px;padding:14px 16px;margin:10px 0}'
         . '.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}'
@@ -151,13 +180,23 @@ function page(string $title, string $body): void {
         . 'form.inline{display:inline}label{display:block;margin:0 0 4px;color:#ddd}'
         . '.banner{background:#17301c;border:1px solid #2e7d32;border-radius:10px;padding:10px 14px;margin:10px 0}'
         . '.banner.warn{background:#33270f;border-color:#b58900}'
-        . '.model{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:8px 0 0}'
-        . '.status{font-size:14px;color:#ccc;border-left:3px solid #555;padding-left:10px}'
+        . '.models{display:grid;grid-template-columns:1fr 1fr;gap:10px 20px;margin-top:10px}'
+        . '@media (max-width:640px){.models{grid-template-columns:1fr}}'
+        . '.model{min-width:0}.model form{display:block}.model button{width:100%}'
+        . '.model .grund{display:block;margin-top:5px;font-size:13.5px}'
+        . '.status{display:block;font-size:14px;color:#ccc;border-left:3px solid #555;padding-left:10px;margin-top:7px;overflow-wrap:break-word}'
+        . '.keep{white-space:nowrap}'
+        . '.headmeta{margin:2px 0 0}.headmeta .zeile{display:block;margin-top:3px}'
+        . 'a.optionslink{border:1px solid #2d639a;border-radius:999px;padding:4px 13px;color:#a8d4ff;white-space:nowrap}'
+        . 'a.optionslink:hover{background:#24507a;color:#fff;text-decoration:none}'
         . '.status strong{color:#eee}.status.ok{border-left-color:#2e7d32}'
         . '.status.bad{border-left-color:#c0392b}.status.bad strong{color:#ffb3b3}'
         . '.status.aktiv{border-left-color:#b58900}'
-        . '.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 20px}'
-        . '.grid input[type=number]{width:170px;max-width:100%}'
+        . '.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 20px;align-items:stretch}'
+        . '@media (max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}}'
+        . '@media (max-width:460px){.grid{grid-template-columns:1fr}}'
+        . '.feld{display:flex;flex-direction:column}.feld label{flex:1}'
+        . '.grid input[type=number]{width:100%}'
         . '.stats{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0 0 4px}'
         . '.stats b{font-size:17px;color:#fff}.stats span{color:#b5b5b5;font-size:13.5px;display:block}'
         . '.savebar{position:sticky;bottom:0;background:#1a1a1a;padding:12px 0 4px;margin-top:14px;border-top:1px solid #333}'
@@ -382,7 +421,7 @@ if (($_GET['action'] ?? '') === 'options') {
         if (in_array($j['status'], ['wartet', 'laeuft'], true)) { $offen++; }
     }
     $feld = function (string $name, string $label, string $step = '1') use ($optionen): string {
-        return '<div><label for="f-' . h($name) . '">' . h($label) . '</label>'
+        return '<div class="feld"><label for="f-' . h($name) . '">' . h($label) . '</label>'
             . '<input type="number" id="f-' . h($name) . '" name="' . h($name)
             . '" step="' . h($step) . '" value="' . h((string)$optionen[$name]) . '" required></div>';
     };
@@ -394,12 +433,15 @@ if (($_GET['action'] ?? '') === 'options') {
         . '<div class="card"><h2>Aktueller Verbrauch</h2><div class="stats">'
         . '<div><b>' . $laeufeHeute . ' / ' . (int)$optionen['max_pro_tag'] . '</b>'
         . '<span>Knopf-Läufe heute</span></div>'
-        . '<div><b>' . number_format($kostenMonat, 4, ',', '.') . ' $ / '
-        . number_format((float)$optionen['max_dollar_pro_monat'], 2, ',', '.') . ' $</b>'
-        . '<span>Knopf-Kosten diesen Monat</span></div>'
+        . '<div><b>' . h(centText($kostenMonat)) . '</b>'
+        . '<span>Knopf-Kosten diesen Monat, Budget '
+        . number_format((float)$optionen['max_dollar_pro_monat'], 2, ',', '.')
+        . ' $</span></div>'
         . '<div><b>' . $offen . '</b><span>wartend / laufend</span></div>'
         . '</div><p class="legend">Nur Knopf-Aufträge aus diesem Dashboard. '
-        . 'Auto-Läufe zählen im selben Topf, stehen hier aber nicht.</p></div>'
+        . 'Auto-Läufe zählen im selben Topf, stehen hier aber nicht. '
+        . 'Tages-Topf zählt ab 0 Uhr Berliner Zeit neu, '
+        . 'Monats-Topf ab dem 1. des Monats.</p></div>'
         . '<div class="card"><h2>Limits</h2>'
         . '<form method="post"><input type="hidden" name="csrf" value="' . h(csrf()) . '">'
         . '<div class="grid">'
@@ -434,7 +476,7 @@ if (isset($_GET['job'])) {
     $meta = [];
     if ($job['duration_s'] !== null) { $meta[] = 'Dauer ' . number_format((float)$job['duration_s'], 1, ',', '.') . ' s'; }
     if ($job['tokens_in'] !== null) { $meta[] = 'Tokens rein ' . (int)$job['tokens_in'] . ', raus ' . (int)$job['tokens_out']; }
-    if ($job['cost_usd'] !== null) { $meta[] = 'Kosten ca. ' . number_format((float)$job['cost_usd'], 4, ',', '.') . ' $'; }
+    if ($job['cost_usd'] !== null) { $meta[] = 'Kosten ' . centText((float)$job['cost_usd']); }
     if ($meta) { $body .= '<p class="muted">' . h(implode(' · ', $meta)) . '</p>'; }
     if ($job['result']) { $body .= '<pre>' . h($job['result']) . '</pre>'; }
     $body .= '</div>';
@@ -468,14 +510,16 @@ foreach ($jobs as $job) {
 $geladen = (new DateTime('now', new DateTimeZone('Europe/Berlin')))->format('d.m.Y H:i') . ' Uhr';
 
 $body = '<div class="top"><h1>Offene Pull Requests</h1>'
+    . '<span class="row"><a class="optionslink" href="./?action=options">'
+    . 'Optionen: Limits für Auto und Knopf</a>'
     . '<form class="inline" method="post" action="?action=logout">'
     . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
-    . '<button>Abmelden</button></form></div>'
-    . '<p class="meta">Review per Knopf, Ergebnis nur hier. '
-    . 'Erneuter Klick startet einen neuen Lauf und kann Kosten auslösen.<br>'
-    . 'PR-Stand (Sync): ' . h($synced ? berlin($synced) : 'noch kein Sync')
-    . ' · Seite geladen: ' . h($geladen)
-    . ' · <a href="./?action=options">Optionen: Limits für Auto und Knopf</a></p>';
+    . '<button class="secondary">Abmelden</button></form></span></div>'
+    . '<p class="meta headmeta"><span class="zeile">Review per Knopf, Ergebnis nur hier. '
+    . 'Erneuter Klick startet einen neuen Lauf und kann Kosten auslösen.</span>'
+    . '<span class="zeile">PR-Stand (Sync): '
+    . h($synced ? berlin($synced) : 'noch kein Sync')
+    . ' · Seite geladen: ' . h($geladen) . '</span></p>';
 // Banner ehrlich: "wartet" nur zeigen, solange wirklich etwas wartet/laeuft.
 // Nach Neuladen mit fertigem Auftrag darf kein altes Banner stehen bleiben.
 $msg = trim((string)($_GET['msg'] ?? ''));
@@ -497,9 +541,10 @@ foreach ($counts as $c) {
         . h($c['repo']) . ' · ' . (int)$c['c'] . '</a>';
 }
 $body .= '</p><form method="get" class="row"><input name="q" placeholder="Suchen" value="'
-    . h($q) . '"><button style="min-width:0">Suchen</button></form>'
+    . h($q) . '"><button class="secondary">Suchen</button></form>'
     . '<p class="legend">Review-Chips: grün = Review zum aktuellen Head, '
-    . 'gelb = Review zu einem älteren Head.</p>';
+    . 'gelb = Review zu einem älteren Head, '
+    . 'grau = kein externes Review.</p>';
 
 if (!$prs) { $body .= '<div class="card">Keine offenen PRs im aktuellen Stand.</div>'; }
 foreach ($prs as $pr) {
@@ -525,8 +570,8 @@ foreach ($prs as $pr) {
             . h($name) . ': ' . h(reviewStatusText((string)($r['state'] ?? ''))) . ' · '
             . ($frisch ? 'frisch' : 'veraltet') . '</span> ';
     }
-    $body .= '</p>';
-    // Review-Knoepfe + letzter Auftrag je Modell, Status kurz und ruhig
+    $body .= '</p><div class="models">';
+    // Review-Knoepfe + letzter Auftrag je Modell, GLM links, DeepSeek rechts
     foreach (['glm' => 'GLM', 'deepseek' => 'DeepSeek'] as $model => $label) {
         $job = $jobs[$pr['repo'] . '#' . $pr['number'] . ':' . $model] ?? null;
         $aktiv = $job && in_array($job['status'], ['wartet', 'laeuft'], true)
@@ -537,7 +582,7 @@ foreach ($prs as $pr) {
         } elseif ($aktiv) {
             $grund = 'Auftrag ' . statusText($job['status']);
         }
-        $body .= '<div class="model"><form class="inline" method="post" action="?action=enqueue">'
+        $body .= '<div class="model"><form method="post" action="?action=enqueue">'
             . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
             . '<input type="hidden" name="repo" value="' . h($pr['repo']) . '">'
             . '<input type="hidden" name="number" value="' . (int)$pr['number'] . '">'
@@ -545,26 +590,30 @@ foreach ($prs as $pr) {
             . '<button' . ($grund ? ' disabled' : '')
             . ' title="Startet einen neuen ' . h($label)
             . '-Lauf, kann Kosten auslösen">' . h($label) . '-Review</button></form>';
-        if ($grund) { $body .= ' <span class="muted">' . h($grund) . '</span>'; }
+        if ($grund) { $body .= '<span class="muted grund">' . h($grund) . '</span>'; }
         if ($job) {
             $klasse = $job['status'] === 'fertig' ? 'ok'
                 : ($job['status'] === 'fehlgeschlagen' ? 'bad' : 'aktiv');
             $detail = '';
             if ($job['status'] === 'fertig' && $job['verdict']) {
-                $detail = kurz(preg_replace('/^Verdikt:\s*/', '', (string)$job['verdict']));
+                $detail = kurz(preg_replace('/^Verdikt:\s*/', '', (string)$job['verdict']), 70);
             } elseif ($job['status'] === 'fehlgeschlagen') {
-                $detail = kurz((string)$job['error']);
+                $detail = fehlerKurz((string)$job['error']);
             }
-            $body .= ' <span class="status ' . $klasse . '"><strong>'
+            $zeitWort = $job['status'] === 'fertig' ? 'fertig am'
+                : ($job['status'] === 'fehlgeschlagen' ? 'fehlgeschlagen am' : 'angelegt am');
+            $body .= '<span class="status ' . $klasse . '"><strong>'
                 . h($label) . ': ' . h(statusText($job['status'])) . '</strong>'
                 . ($job['head_sha'] !== $pr['head_sha'] ? ' (alter Head)' : '')
                 . ($detail !== '' ? ' · ' . h($detail) : '')
-                . ' · ' . h(berlin($job['finished_at'] ?: $job['created_at'])) . '</span>'
-                . ' <a class="quiet" href="?job=' . (int)$job['id'] . '">'
-                . ($job['status'] === 'fehlgeschlagen' ? 'Details' : 'Ergebnis ansehen') . '</a>';
+                . ' <span class="keep">· ' . $zeitWort . ' '
+                . h(berlin($job['finished_at'] ?: $job['created_at']))
+                . ' · <a class="quiet" href="?job=' . (int)$job['id'] . '">'
+                . ($job['status'] === 'fehlgeschlagen' ? 'Details' : 'Ergebnis ansehen')
+                . '</a></span></span>';
         }
         $body .= '</div>';
     }
-    $body .= '</div>';
+    $body .= '</div></div>';
 }
 page('Übersicht', $body);
