@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Runner-Tests mit Mocks. Keine echten GitHub-/Modellaufrufe, keine Kosten."""
+import datetime, json, os, pathlib, tempfile, unittest
+
+TMP = tempfile.mkdtemp(prefix="runner-test-")
+os.environ["GLM_VAR"] = TMP
+os.environ["GLM_ETC"] = TMP
+import runner
+
+DIFF = ("diff --git a/app.php b/app.php\n--- a/app.php\n+++ b/app.php\n"
+        "@@ -1 +1 @@\n-$x = 1;\n+$x = 2; // password = 'geheim123456'\n"
+        "diff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -1 +1 @@\n-A=1\n+A=2\n")
+SHA = "e2038af0000000000000000000000000000000"
+JOB = {"id": 1, "repo": "spectra", "number": 3, "head_sha": SHA, "model": "glm"}
+
+
+class RunnerTest(unittest.TestCase):
+    def setUp(self):
+        self.gemeldet = []
+        runner.melden = lambda job_id, ok, **f: self.gemeldet.append((job_id, ok, f))
+        runner.github = lambda pfad, diff=False: (
+            DIFF if diff else {"head": {"sha": SHA},
+                               "user": {"login": "kbarbel640-del"},
+                               "title": "Test-PR"})
+        runner.ollama_bereit = lambda: None
+        runner.deepseek_bereit = lambda: None
+        runner.ollama = lambda prompt: ("Keine Probleme gefunden.", 0.0002, 1000, 50)
+        runner.deepseek_fragen = lambda prompt: ("Fund: x", 0.0004, 1000, 60)
+        state = pathlib.Path(TMP) / "state_v2.json"
+        if state.exists():
+            state.unlink()
+
+    def state(self):
+        return json.loads((pathlib.Path(TMP) / "state_v2.json").read_text())
+
+    def test_erfolg_zaehlt_versuch_und_markiert(self):
+        runner.bearbeiten(dict(JOB))
+        job_id, ok, f = self.gemeldet[0]
+        self.assertTrue(ok)
+        self.assertEqual(f["verdict"], "Keine Probleme gefunden.")
+        self.assertIn("Nicht geprüft: .env", f["result"])
+        s = self.state()
+        self.assertEqual(len(s["versuche"]), 1)
+        self.assertTrue(s["versuche"][0]["manuell"])
+        self.assertEqual(s["erledigt"]["kbarbel640-del/spectra#3"], SHA)
+
+    def test_diff_tabu_und_geheimnis(self):
+        text, weg = runner.diff_aufbereiten(DIFF)
+        self.assertIn(".env (ausgeschlossen)", weg)
+        self.assertNotIn("geheim123456", text)
+        self.assertIn("[ENTFERNT]", text)
+
+    def test_leere_antwort_fehlgeschlagen_und_gesperrt(self):
+        runner.ollama = lambda prompt: ("", 0.0002, 1000, 0)
+        runner.bearbeiten(dict(JOB))
+        _, ok, f = self.gemeldet[0]
+        self.assertFalse(ok)
+        self.assertIn("leere Antwort", f["error"])
+        s = self.state()
+        self.assertEqual(len(s["versuche"]), 1)          # zaehlt gegen den Deckel
+        self.assertIn("GLM", s["gesperrt"])              # wie Auto-Reviewer
+
+    def test_head_bewegt_kein_versuch(self):
+        runner.github = lambda pfad, diff=False: (
+            DIFF if diff else {"head": {"sha": "f" * 40},
+                               "user": {"login": "kbarbel640-del"}, "title": "T"})
+        runner.bearbeiten(dict(JOB))
+        _, ok, f = self.gemeldet[0]
+        self.assertFalse(ok)
+        self.assertIn("Head hat sich bewegt", f["error"])
+        self.assertFalse((pathlib.Path(TMP) / "state_v2.json").exists())
+
+    def test_tagesdeckel_kein_modellaufruf(self):
+        heute = datetime.date.today().isoformat()
+        (pathlib.Path(TMP) / "state_v2.json").write_text(json.dumps({
+            "grundstand": [], "erledigt": {}, "gesperrt": {}, "deepseek": {},
+            "versuche": [{"tag": heute, "pr": "kbarbel640-del/spectra#9",
+                          "sha": "x", "mit": "GLM", "kosten": 0.01,
+                          "ergebnis": "ok"}] * runner.MAX_PRO_TAG}))
+        gerufen = []
+        runner.ollama = lambda prompt: gerufen.append(1) or ("x", 0, 0, 0)
+        runner.bearbeiten(dict(JOB))
+        _, ok, f = self.gemeldet[0]
+        self.assertFalse(ok)
+        self.assertIn("Tageslimit", f["error"])
+        self.assertEqual(gerufen, [])
+
+    def test_deepseek_zeit_abgelehnt(self):
+        runner.bearbeiten({"id": 2, "repo": "zeit", "number": 53,
+                           "head_sha": SHA, "model": "deepseek"})
+        _, ok, f = self.gemeldet[0]
+        self.assertFalse(ok)
+        self.assertIn("Kundencode", f["error"])
+
+    def test_deepseek_erfolg(self):
+        runner.bearbeiten(dict(JOB, model="deepseek"))
+        _, ok, f = self.gemeldet[0]
+        self.assertTrue(ok)
+        self.assertEqual(self.state()["deepseek"]["kbarbel640-del/spectra#3"], SHA)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

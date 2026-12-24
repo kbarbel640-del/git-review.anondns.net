@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
-// git-review.anondns.net — Phase A: Login + PR-Uebersicht, nur lesend.
-// Kein Merge, kein Deploy, kein Kommentar-Posten. Stand 24.12.2026.
+// git-review.anondns.net — Phase B: Login, PR-Uebersicht, Review-Knopf (GLM/DeepSeek).
+// Ergebnis nur im Dashboard. Kein Merge, kein Deploy, kein Kommentar-Posten.
 
 $base = __DIR__;
 $dataDir = $base . '/data';
@@ -39,7 +39,32 @@ function db(): PDO {
         created_at TEXT, updated_at TEXT, reviewers TEXT,
         PRIMARY KEY (repo, number))");
     $pdo->exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT, number INTEGER,
+        head_sha TEXT, model TEXT, status TEXT, created_at TEXT,
+        started_at TEXT, finished_at TEXT, error TEXT, result TEXT,
+        verdict TEXT, duration_s REAL, tokens_in INTEGER, tokens_out INTEGER,
+        cost_usd REAL)");
+    $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS jobs_aktiv
+        ON jobs(repo, number, head_sha, model)
+        WHERE status IN ('wartet','laeuft')");
     return $pdo;
+}
+function syncTokenOk(array $config): bool {
+    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    $token = str_starts_with($auth, 'Bearer ') ? substr($auth, 7)
+        : (string)($_SERVER['HTTP_X_SYNC_TOKEN'] ?? '');
+    return !empty($config['sync_hash'])
+        && hash_equals($config['sync_hash'], hash('sha256', $token));
+}
+function berlin(?string $iso): string {
+    if (!$iso) { return '—'; }
+    return (new DateTime($iso))->setTimezone(new DateTimeZone('Europe/Berlin'))
+        ->format('d.m.Y H:i') . ' Uhr';
+}
+function statusText(string $status): string {
+    return ['wartet' => 'wartet', 'laeuft' => 'läuft', 'fertig' => 'fertig',
+        'fehlgeschlagen' => 'fehlgeschlagen'][$status] ?? $status;
 }
 function page(string $title, string $body): void {
     echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
@@ -53,16 +78,15 @@ function page(string $title, string $body): void {
         . '.fresh{border-color:#2e7d32;color:#9be29b}.stale{border-color:#b58900;color:#ffd76a}'
         . '.err{color:#ff9b9b}.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}'
         . 'form.inline{display:inline}label{display:block;margin:12px 0 4px}'
+        . 'button:disabled{background:#333;color:#888;cursor:not-allowed}'
+        . 'pre{white-space:pre-wrap;word-break:break-word;background:#141414;padding:12px;border-radius:8px}'
         . '</style></head><body>' . $body . '</body></html>';
 }
 
 // --- Import-Endpunkt fuer den Sync (Runner), Token-geschuetzt ---
 if (($_GET['action'] ?? '') === 'import') {
     header('Content-Type: application/json');
-    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-    $token = str_starts_with($auth, 'Bearer ') ? substr($auth, 7)
-        : (string)($_SERVER['HTTP_X_SYNC_TOKEN'] ?? '');
-    if (empty($config['sync_hash']) || !hash_equals($config['sync_hash'], hash('sha256', $token))) {
+    if (!syncTokenOk($config)) {
         http_response_code(403); echo '{"ok":false,"error":"forbidden"}'; exit;
     }
     $payload = json_decode((string)file_get_contents('php://input'), true);
@@ -86,6 +110,51 @@ if (($_GET['action'] ?? '') === 'import') {
         ON CONFLICT(k) DO UPDATE SET v=excluded.v")->execute([gmdate('c')]);
     $pdo->commit();
     echo json_encode(['ok' => true, 'count' => count($payload['prs'])]);
+    exit;
+}
+
+
+// --- Runner-Endpunkte: Auftrag abholen / Ergebnis melden, Token-geschuetzt ---
+if (in_array($_GET['action'] ?? '', ['claim', 'job-result'], true)) {
+    header('Content-Type: application/json');
+    if (!syncTokenOk($config)) {
+        http_response_code(403); echo '{"ok":false,"error":"forbidden"}'; exit;
+    }
+    $pdo = db();
+    if ($_GET['action'] === 'claim') {
+        $pdo->beginTransaction();
+        $job = $pdo->query("SELECT * FROM jobs WHERE status='wartet'
+            ORDER BY id LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+        if ($job) {
+            $pdo->prepare("UPDATE jobs SET status='laeuft', started_at=?
+                WHERE id=? AND status='wartet'")->execute([gmdate('c'), $job['id']]);
+            $job['status'] = 'laeuft';
+        }
+        $pdo->commit();
+        echo json_encode(['ok' => true, 'job' => $job ?: null]);
+        exit;
+    }
+    $payload = json_decode((string)file_get_contents('php://input'), true);
+    if (!is_array($payload) || empty($payload['id'])) {
+        http_response_code(400); echo '{"ok":false,"error":"bad payload"}'; exit;
+    }
+    $okJob = !empty($payload['ok']);
+    $st = $pdo->prepare("UPDATE jobs SET status=?, finished_at=?, error=?,
+        result=?, verdict=?, duration_s=?, tokens_in=?, tokens_out=?, cost_usd=?
+        WHERE id=? AND status='laeuft'");
+    $st->execute([$okJob ? 'fertig' : 'fehlgeschlagen', gmdate('c'),
+        $okJob ? null : (string)($payload['error'] ?? 'unbekannter Fehler'),
+        $okJob ? (string)($payload['result'] ?? '') : null,
+        $okJob ? (string)($payload['verdict'] ?? '') : null,
+        isset($payload['duration_s']) ? (float)$payload['duration_s'] : null,
+        isset($payload['tokens_in']) ? (int)$payload['tokens_in'] : null,
+        isset($payload['tokens_out']) ? (int)$payload['tokens_out'] : null,
+        isset($payload['cost_usd']) ? (float)$payload['cost_usd'] : null,
+        (int)$payload['id']]);
+    if ($st->rowCount() !== 1) {
+        http_response_code(409); echo '{"ok":false,"error":"job not running"}'; exit;
+    }
+    echo '{"ok":true}';
     exit;
 }
 
@@ -156,8 +225,66 @@ if (empty($_SESSION['admin'])) {
     exit;
 }
 
-// --- Uebersicht, nur lesend ---
+// --- Auftrag anlegen (Knopf), Login + CSRF ---
 $pdo = db();
+if (($_GET['action'] ?? '') === 'enqueue' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $repo = (string)($_POST['repo'] ?? '');
+    $number = (int)($_POST['number'] ?? 0);
+    $model = (string)($_POST['model'] ?? '');
+    $msg = '';
+    if (!csrfOk()) { $msg = 'Formular abgelaufen, bitte neu laden.'; }
+    elseif (!in_array($model, ['glm', 'deepseek'], true)) { $msg = 'Unbekanntes Modell.'; }
+    elseif ($model === 'deepseek' && $repo === 'zeit') {
+        $msg = 'DeepSeek nicht für zeit: Kundencode geht nicht an DeepSeek.';
+    } else {
+        $st = $pdo->prepare('SELECT head_sha FROM prs WHERE repo=? AND number=?');
+        $st->execute([$repo, $number]);
+        $headSha = $st->fetchColumn();
+        if (!$headSha) { $msg = 'PR nicht im aktuellen Stand.'; }
+        else {
+            try {
+                $pdo->prepare("INSERT INTO jobs(repo, number, head_sha, model,
+                    status, created_at) VALUES (?,?,?,?, 'wartet', ?)")
+                    ->execute([$repo, $number, $headSha, $model, gmdate('c')]);
+                $msg = strtoupper($model) . "-Review für $repo #$number wartet.";
+            } catch (PDOException $e) {
+                $msg = "Für $repo #$number läuft schon ein "
+                    . strtoupper($model) . '-Auftrag für diesen Head.';
+            }
+        }
+    }
+    header('Location: ./?msg=' . urlencode($msg)); exit;
+}
+
+// --- Ergebnis-Detail ---
+if (isset($_GET['job'])) {
+    $st = $pdo->prepare('SELECT * FROM jobs WHERE id=?');
+    $st->execute([(int)$_GET['job']]);
+    $job = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$job) { page('Nicht gefunden', '<div class="card">Auftrag nicht gefunden. <a href="./">Zur Übersicht</a></div>'); exit; }
+    $body = '<p><a href="./">← Übersicht</a></p><h1>' . h(strtoupper($job['model']))
+        . '-Review ' . h($job['repo']) . ' #' . (int)$job['number'] . '</h1>'
+        . '<div class="card"><p>Status: <strong>' . h(statusText($job['status'])) . '</strong>'
+        . ' · Head ' . h(substr($job['head_sha'], 0, 7))
+        . '<br>Angelegt ' . h(berlin($job['created_at']))
+        . ' · Start ' . h(berlin($job['started_at']))
+        . ' · Ende ' . h(berlin($job['finished_at'])) . '</p>';
+    if ($job['status'] === 'fehlgeschlagen') {
+        $body .= '<p class="err">Fehlgeschlagen: ' . h($job['error']) . '</p>';
+    }
+    if ($job['verdict']) { $body .= '<p><strong>' . h($job['verdict']) . '</strong></p>'; }
+    $meta = [];
+    if ($job['duration_s'] !== null) { $meta[] = 'Dauer ' . number_format((float)$job['duration_s'], 1, ',', '.') . ' s'; }
+    if ($job['tokens_in'] !== null) { $meta[] = 'Tokens rein ' . (int)$job['tokens_in'] . ', raus ' . (int)$job['tokens_out']; }
+    if ($job['cost_usd'] !== null) { $meta[] = 'Kosten ca. ' . number_format((float)$job['cost_usd'], 4, ',', '.') . ' $'; }
+    if ($meta) { $body .= '<p class="muted">' . h(implode(' · ', $meta)) . '</p>'; }
+    if ($job['result']) { $body .= '<pre>' . h($job['result']) . '</pre>'; }
+    $body .= '</div>';
+    page('Review-Ergebnis', $body);
+    exit;
+}
+
+// --- Uebersicht ---
 $repoFilter = (string)($_GET['repo'] ?? '');
 $q = trim((string)($_GET['q'] ?? ''));
 $sql = 'SELECT * FROM prs WHERE 1=1';
@@ -170,14 +297,21 @@ $prs = $st->fetchAll(PDO::FETCH_ASSOC);
 $counts = $pdo->query('SELECT repo, COUNT(*) c FROM prs GROUP BY repo ORDER BY repo')
     ->fetchAll(PDO::FETCH_ASSOC);
 $synced = $pdo->query("SELECT v FROM meta WHERE k='synced_at'")->fetchColumn();
+// Letzter Auftrag je PR+Modell
+$jobs = [];
+foreach ($pdo->query('SELECT * FROM jobs ORDER BY id') as $job) {
+    $jobs[$job['repo'] . '#' . $job['number'] . ':' . $job['model']] = $job;
+}
 
 $body = '<div class="top"><h1>Offene Pull Requests</h1>'
     . '<form class="inline" method="post" action="?action=logout">'
     . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
     . '<button>Abmelden</button></form></div>'
-    . '<p class="muted">Nur lesend, Phase A. Stand: '
-    . h($synced ? (new DateTime($synced))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('d.m.Y H:i') . ' Uhr' : 'noch kein Sync')
-    . '</p><p class="row"><a class="chip" href="./">alle</a>';
+    . '<p class="muted">Phase B: Review per Knopf, Ergebnis nur hier. Stand: '
+    . h($synced ? berlin($synced) : 'noch kein Sync')
+    . '</p>';
+if (!empty($_GET['msg'])) { $body .= '<div class="card">' . h($_GET['msg']) . '</div>'; }
+$body .= '<p class="row"><a class="chip" href="./">alle</a>';
 foreach ($counts as $c) {
     $body .= ' <a class="chip" href="?repo=' . h(urlencode($c['repo'])) . '">'
         . h($c['repo']) . ' · ' . (int)$c['c'] . '</a>';
@@ -195,7 +329,7 @@ foreach ($prs as $pr) {
         . h($pr['title']) . '</a></div>'
         . '<p class="muted">Head ' . h(substr($pr['head_sha'], 0, 7)) . ' · '
         . h($pr['head_ref']) . ' → ' . h($pr['base_ref']) . ' · von ' . h($pr['author'])
-        . ' · aktualisiert ' . h((new DateTime($pr['updated_at']))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('d.m.Y H:i')) . '</p>'
+        . ' · aktualisiert ' . h(berlin($pr['updated_at'])) . '</p>'
         . '<p class="row">';
     if (!$revs) { $body .= '<span class="chip">kein Review</span>'; }
     foreach ($revs as $r) {
@@ -204,6 +338,35 @@ foreach ($prs as $pr) {
             . h($name) . ': ' . h($r['state'] ?? '') . ' · '
             . (!empty($r['fresh']) ? 'frisch' : 'veraltet') . '</span> ';
     }
-    $body .= '</p></div>';
+    $body .= '</p>';
+    // Review-Knoepfe + letzter Auftrag je Modell
+    foreach (['glm' => 'GLM', 'deepseek' => 'DeepSeek'] as $model => $label) {
+        $job = $jobs[$pr['repo'] . '#' . $pr['number'] . ':' . $model] ?? null;
+        $aktiv = $job && in_array($job['status'], ['wartet', 'laeuft'], true)
+            && $job['head_sha'] === $pr['head_sha'];
+        $grund = '';
+        if ($model === 'deepseek' && $pr['repo'] === 'zeit') {
+            $grund = 'DeepSeek nicht für zeit (Kundencode)';
+        } elseif ($aktiv) {
+            $grund = 'Auftrag ' . statusText($job['status']);
+        }
+        $body .= '<p class="row"><form class="inline" method="post" action="?action=enqueue">'
+            . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
+            . '<input type="hidden" name="repo" value="' . h($pr['repo']) . '">'
+            . '<input type="hidden" name="number" value="' . (int)$pr['number'] . '">'
+            . '<input type="hidden" name="model" value="' . h($model) . '">'
+            . '<button' . ($grund ? ' disabled' : '') . '>' . h($label) . '-Review</button></form>';
+        if ($grund) { $body .= ' <span class="muted">' . h($grund) . '</span>'; }
+        if ($job) {
+            $body .= ' <a href="?job=' . (int)$job['id'] . '">'
+                . h($label) . ': ' . h(statusText($job['status']))
+                . ($job['head_sha'] !== $pr['head_sha'] ? ' (alter Head)' : '')
+                . ($job['verdict'] ? ' · ' . h($job['verdict']) : '')
+                . ($job['status'] === 'fehlgeschlagen' ? ' · ' . h($job['error']) : '')
+                . ' · ' . h(berlin($job['finished_at'] ?: $job['created_at'])) . '</a>';
+        }
+        $body .= '</p>';
+    }
+    $body .= '</div>';
 }
 page('Übersicht', $body);

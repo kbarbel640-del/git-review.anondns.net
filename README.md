@@ -1,7 +1,7 @@
 # git-review.anondns.net
 
 Review-Dashboard für Christians GitHub-Projekte: offene Pull Requests,
-Reviewer-Stände (frisch/veraltet), später Review-Knopf mit Modellauswahl.
+Reviewer-Stände (frisch/veraltet) und Review-Knopf mit GLM/DeepSeek.
 
 ## Stand
 
@@ -11,17 +11,23 @@ Reviewer-Stände (frisch/veraltet), später Review-Knopf mit Modellauswahl.
 - **Sync läuft** auf Server01 alle 10 Minuten (`sync-prs.py`): holt offene
   PRs von GENESIS, zeit, spectra, SayHiDashBoard_v3 und trading und
   schiebt sie über den token-geschützten Import-Endpunkt ins Dashboard.
-- **Phase B geplant**: Review-Knopf mit GLM, Warteschlange, Runner auf
-  Server01, gemeinsamer Kostendeckel mit dem automatischen GLM-Reviewer.
+- **Phase B gebaut, nicht gemergt/deployed** (Branch
+  `feat/phase-b-review-knopf`): GLM- und DeepSeek-Knopf je PR-Zeile,
+  Warteschlange in SQLite, Runner für Server01, gemeinsamer Kostendeckel
+  mit dem Auto-Reviewer (der bleibt an), Ergebnis nur im Dashboard,
+  DeepSeek nicht für zeit (Kundencode). Merge, Deploy und
+  Runner-Installation entscheidet Christian getrennt.
   Siehe `docs/git-review-phase-b-plan-v1.md`.
 
 ## Dateien
 
-- `index.php` — Dashboard (Login, Übersicht, Import-Endpunkt)
+- `index.php` — Dashboard (Login, Übersicht, Review-Knöpfe, Import- und Runner-Endpunkte)
+- `runner.py` — manueller Review-Runner für Server01, kein GitHub-Kommentar
 - `sync-prs.py` — Sync auf Server01, GitHub-Token bleibt dort
 - `fetch-snapshot.py` — Schnappschuss von Hand holen
 - `upload-ftp.py` — Dashboard per FTP auf den Webspace laden
-- `test-phase-a.py` — Tests gegen eine lokale PHP-Instanz
+- `test-phase-a.py` / `test-phase-b.py` — Tests gegen eine lokale PHP-Instanz
+- `test-runner.py` — Runner-Tests mit Mocks, keine echten Modellaufrufe
 - `docs/` — Pläne
 
 ## Geheimnisse
