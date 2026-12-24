@@ -1,14 +1,15 @@
 # git-review — Plan Phase B: Review-Knopf mit GLM (v1)
 
-Stand: 24.12.2026, nachts. Nur Plan, nichts gebaut.
+Stand: 24.12.2026, nachts. Phase B ist gebaut, gemergt (PR #1) und deployed.
 
 ## Ausgangslage, geprüft auf Server01
 
 Der GLM-Reviewer läuft schon automatisch alle 10 Minuten, Schalter
 `/etc/glm-reviewer/AKTIV` ist an. Er prüft GENESIS, zeit, SayHiDashBoard_v3
 und spectra mit `glm-5.3-flash:cloud`, postet seine Reviews als Kommentar
-an GitHub und hat inzwischen harte Deckel: höchstens 5 Versuche pro Tag,
-2 pro PR und Tag, 1 Dollar pro Monat, Diff höchstens 60.000 Zeichen.
+an GitHub und hat harte Deckel, inzwischen angehoben auf Christians
+Wort: höchstens 20 Versuche pro Tag, 3 pro PR, Modell und Tag,
+5 Dollar pro Monat, Diff höchstens 60.000 Zeichen.
 DeepSeek ist als zweites Modell im selben Skript verdrahtet.
 Bekannter Fehlerfall: spectra #1 lieferte bei GLM und DeepSeek eine leere
 Antwort und wurde gesperrt. Das ist ein Testfall, kein Rätsel für später.
@@ -61,8 +62,9 @@ Leere Modellantwort zählt als Versuch gegen den Tagesdeckel, wie bisher.
 1. **Auto-Reviewer:** weiter automatisch kommentieren lassen, oder ab
    Phase B nur noch per Knopf prüfen? Empfehlung: Auto an lassen, Knopf
    ist für gezielte Re-Reviews und neue Heads zwischendurch.
-2. **Deckel:** manuelle Läufe teilen sich die bestehenden Limits
-   (5 Versuche/Tag, 1 Dollar/Monat), Empfehlung ja, ein Topf, ehrliche Zahl.
+2. **Deckel:** manuelle Läufe teilen sich die bestehenden Limits,
+   Empfehlung ja, ein Topf, ehrliche Zahl. Werte inzwischen angehoben:
+   20 Versuche/Tag, 3 pro PR, Modell und Tag, 5 Dollar/Monat.
 3. **DeepSeek-Knopf** gleich mitbauen, wo er im Reviewer schon verdrahtet
    ist, oder erst GLM allein beweisen? Empfehlung: erst GLM, Phase C danach.
 
@@ -70,11 +72,12 @@ Leere Modellantwort zählt als Versuch gegen den Tagesdeckel, wie bisher.
 
 1. Auto-Reviewer bleibt an, Knopf zusätzlich.
 2. Manuelle Läufe zählen in denselben Kostendeckel („sonst brauche ich
-   doch kein Limit“): 5 Versuche/Tag, 2 pro PR/Tag, 1 Dollar/Monat.
+   doch kein Limit“). Deckel danach auf Christians Wort angehoben:
+   20 Versuche/Tag, 3 pro PR, Modell und Tag, 5 Dollar/Monat.
 3. DeepSeek-Knopf gleich mitbauen („Ja klar“), nicht erst GLM allein.
    Ausnahme wie im Auto-Reviewer: DeepSeek prüft zeit nicht (Kundencode).
 
-## Gebaut (Branch feat/phase-b-review-knopf, noch nicht gemergt/deployed)
+## Gebaut und deployed (PR #1 gemergt, 24.12.2026)
 
 - Dashboard: Warteschlange in SQLite, GLM- und DeepSeek-Knopf je PR-Zeile,
   deaktiviert mit Grund bei laufendem Auftrag für denselben Head+Modell
@@ -86,8 +89,8 @@ Leere Modellantwort zählt als Versuch gegen den Tagesdeckel, wie bisher.
   State-Datei und Sperrdatei, Versuch wird vor der Anfrage gezählt,
   leere Antwort = fehlgeschlagen und Sperre wie beim Auto-Reviewer.
   Kein GitHub-Kommentar.
-- Tests: `test-phase-b.py` (19 Prüfungen gegen lokale PHP-Instanz),
-  `test-runner.py` (7 Tests mit Mocks, keine echten Modellaufrufe).
-- Offen: Merge, Deploy aufs Webspace und Runner-Installation auf
-  Server01 (Cron jede Minute) sind Christians getrennte Entscheidungen.
-  Erster echter Lauf danach an einem Doku-PR, dann Code-PR.
+- Tests: `test-phase-b.py` (gegen lokale PHP-Instanz),
+  `test-runner.py` (Mocks, keine echten Modellaufrufe).
+- Deployt: Dashboard per FTP auf dem Webspace, Runner auf Server01
+  (Cron jede Minute). GLM und DeepSeek mit 48.000 Ausgabe-Token
+  (Denk-Modelle, sonst leere Antworten).
