@@ -65,3 +65,29 @@ Leere Modellantwort zählt als Versuch gegen den Tagesdeckel, wie bisher.
    (5 Versuche/Tag, 1 Dollar/Monat), Empfehlung ja, ein Topf, ehrliche Zahl.
 3. **DeepSeek-Knopf** gleich mitbauen, wo er im Reviewer schon verdrahtet
    ist, oder erst GLM allein beweisen? Empfehlung: erst GLM, Phase C danach.
+
+## Entscheidungen (Christian, 24.12.2026)
+
+1. Auto-Reviewer bleibt an, Knopf zusätzlich.
+2. Manuelle Läufe zählen in denselben Kostendeckel („sonst brauche ich
+   doch kein Limit“): 5 Versuche/Tag, 2 pro PR/Tag, 1 Dollar/Monat.
+3. DeepSeek-Knopf gleich mitbauen („Ja klar“), nicht erst GLM allein.
+   Ausnahme wie im Auto-Reviewer: DeepSeek prüft zeit nicht (Kundencode).
+
+## Gebaut (Branch feat/phase-b-review-knopf, noch nicht gemergt/deployed)
+
+- Dashboard: Warteschlange in SQLite, GLM- und DeepSeek-Knopf je PR-Zeile,
+  deaktiviert mit Grund bei laufendem Auftrag für denselben Head+Modell
+  und bei DeepSeek/zeit, Ergebnis-Detailseite, Zeiten Europe/Berlin.
+  Runner-Endpunkte `claim` und `job-result`, token-geschützt wie Import
+  (X-Sync-Token).
+- Runner (`runner.py`): holt einen Auftrag, prüft Head, Diff-Aufbereitung,
+  Prompt, Preise und Deckel aus dem Auto-Reviewer übernommen, gleiche
+  State-Datei und Sperrdatei, Versuch wird vor der Anfrage gezählt,
+  leere Antwort = fehlgeschlagen und Sperre wie beim Auto-Reviewer.
+  Kein GitHub-Kommentar.
+- Tests: `test-phase-b.py` (19 Prüfungen gegen lokale PHP-Instanz),
+  `test-runner.py` (7 Tests mit Mocks, keine echten Modellaufrufe).
+- Offen: Merge, Deploy aufs Webspace und Runner-Installation auf
+  Server01 (Cron jede Minute) sind Christians getrennte Entscheidungen.
+  Erster echter Lauf danach an einem Doku-PR, dann Code-PR.
