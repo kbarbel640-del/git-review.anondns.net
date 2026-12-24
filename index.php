@@ -227,6 +227,13 @@ if (empty($_SESSION['admin'])) {
 
 // --- Auftrag anlegen (Knopf), Login + CSRF ---
 $pdo = db();
+// Timeout-Recovery: laeuft ein Auftrag seit ueber 20 Minuten ohne
+// Rueckmeldung, ist der Runner weg. Ehrlich als fehlgeschlagen markieren,
+// statt ewig "laeuft" zu zeigen und den Knopf zu blockieren.
+$pdo->prepare("UPDATE jobs SET status='fehlgeschlagen', finished_at=?,
+    error='Timeout, Runner hat sich nicht zurückgemeldet'
+    WHERE status='laeuft' AND started_at < ?")
+    ->execute([gmdate('c'), gmdate('c', time() - 1200)]);
 if (($_GET['action'] ?? '') === 'enqueue' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $repo = (string)($_POST['repo'] ?? '');
     $number = (int)($_POST['number'] ?? 0);
