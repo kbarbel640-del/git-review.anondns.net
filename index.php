@@ -176,7 +176,7 @@ $body = '<div class="top"><h1>Offene Pull Requests</h1>'
     . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
     . '<button>Abmelden</button></form></div>'
     . '<p class="muted">Nur lesend, Phase A. Stand: '
-    . h($synced ? date('d.m.Y H:i', strtotime($synced)) . ' Uhr (UTC)' : 'noch kein Sync')
+    . h($synced ? (new DateTime($synced))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('d.m.Y H:i') . ' Uhr' : 'noch kein Sync')
     . '</p><p class="row"><a class="chip" href="./">alle</a>';
 foreach ($counts as $c) {
     $body .= ' <a class="chip" href="?repo=' . h(urlencode($c['repo'])) . '">'
@@ -195,7 +195,7 @@ foreach ($prs as $pr) {
         . h($pr['title']) . '</a></div>'
         . '<p class="muted">Head ' . h(substr($pr['head_sha'], 0, 7)) . ' · '
         . h($pr['head_ref']) . ' → ' . h($pr['base_ref']) . ' · von ' . h($pr['author'])
-        . ' · aktualisiert ' . h(date('d.m.Y H:i', strtotime($pr['updated_at']))) . '</p>'
+        . ' · aktualisiert ' . h((new DateTime($pr['updated_at']))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('d.m.Y H:i')) . '</p>'
         . '<p class="row">';
     if (!$revs) { $body .= '<span class="chip">kein Review</span>'; }
     foreach ($revs as $r) {
