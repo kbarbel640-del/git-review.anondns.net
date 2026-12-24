@@ -2,9 +2,10 @@
 """Phase-B-Tests gegen eine lokale PHP-Instanz. Keine echten Modellaufrufe.
 
 Legt eine Wegwerf-App neben diesem Skript an (test-app-phase-b/), startet
-php -S und prueft: Setup, Login, Import, Auftrag anlegen, Doppelklick,
-Claim ohne/mit Token, Ergebnis zurueck, Fehler zurueck, DeepSeek-zeit
-abgelehnt, Uebersicht und Detail zeigen Status/Verdikt/Fehler.
+php -S und prueft: Setup, Login, Import, Optionenpanel und Runner-Optionen,
+Auftrag anlegen, Doppelklick, Claim ohne/mit Token, Ergebnis zurueck,
+Fehler zurueck, DeepSeek-zeit abgelehnt, Uebersicht und Detail zeigen
+Status/Verdikt/Fehler.
 """
 import hashlib, http.cookiejar, json, pathlib, re, shutil, subprocess, time
 import urllib.error, urllib.parse, urllib.request
@@ -75,6 +76,23 @@ try:
     check("GLM-Review" in b and "DeepSeek-Review" in b, "Beide Knoepfe je PR")
     check("DeepSeek nicht für zeit" in b, "DeepSeek-Knopf bei zeit deaktiviert mit Grund")
     check("23:15" in b, "Zeiten Europe/Berlin (22:15 UTC = 23:15)")
+
+    s, b = req("/?action=options")
+    check("Optionen" in b and 'name="max_pro_tag"' in b, "Optionenpanel")
+    daten = {"csrf": csrf(b), "max_pro_tag": "7", "max_pro_pr_und_tag": "2",
+             "max_dollar_pro_monat": "8.50", "max_zeichen": "50000"}
+    s, b = req("/?action=options", daten)
+    check("Optionen gespeichert" in b, "Optionen speichern")
+    s, b = req("/?action=runner-options", raw=b"{}", headers={
+        "X-Sync-Token": SYNC, "Content-Type": "application/json"})
+    optionen = json.loads(b)["options"]
+    check(optionen["max_pro_tag"] == 7 and optionen["max_zeichen"] == 50000,
+          "Runner-Endpunkt liefert Optionen")
+    s, b = req("/?action=options")
+    daten["csrf"] = csrf(b)
+    daten["max_pro_tag"] = "-1"
+    s, b = req("/?action=options", daten)
+    check("Ungültiger Wert" in b, "Ungültige Optionen abgelehnt")
 
     # Auftrag anlegen + Doppelklick
     s, b = req("/?action=enqueue", {"csrf": csrf(b), "repo": "spectra",

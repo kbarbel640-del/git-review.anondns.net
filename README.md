@@ -30,6 +30,14 @@ Reviewer-Stände (frisch/veraltet) und Review-Knopf mit GLM/DeepSeek.
 - `test-runner.py` — Runner-Tests mit Mocks, keine echten Modellaufrufe
 - `docs/` — Pläne
 
+## Optionen
+
+Unter `?action=options` lassen sich Läufe pro Tag, Läufe pro PR/Modell/Tag,
+monatliches Budget und Diff-Länge einstellen. Defaults sind 20 Läufe/Tag,
+3 pro PR/Modell/Tag, 5 USD/Monat und 60.000 Zeichen. Der manuelle Runner
+lädt die Werte bei jedem Auftrag. Der Auto-Reviewer auf Server01 wird durch
+dieses Panel nicht verändert.
+
 ## Geheimnisse
 
 Keine im Repo. `config.php` (nur Hashes), Zugangsdaten, Tokens und die

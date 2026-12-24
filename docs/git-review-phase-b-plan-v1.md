@@ -86,8 +86,11 @@ Leere Modellantwort zählt als Versuch gegen den Tagesdeckel, wie bisher.
   State-Datei und Sperrdatei, Versuch wird vor der Anfrage gezählt,
   leere Antwort = fehlgeschlagen und Sperre wie beim Auto-Reviewer.
   Kein GitHub-Kommentar.
-- Tests: `test-phase-b.py` (19 Prüfungen gegen lokale PHP-Instanz),
-  `test-runner.py` (7 Tests mit Mocks, keine echten Modellaufrufe).
+- Optionspanel unter `?action=options`: Läufe/Tag, Läufe pro PR/Modell/Tag,
+  Monatsbudget und Diff-Länge sind einstellbar. Der manuelle Runner lädt
+  die Werte; der Auto-Reviewer bleibt in diesem Branch unverändert.
+- Tests: `test-phase-b.py` (23 Prüfungen gegen lokale PHP-Instanz),
+  `test-runner.py` (9 Tests mit Mocks, keine echten Modellaufrufe).
 - Offen: Merge, Deploy aufs Webspace und Runner-Installation auf
   Server01 (Cron jede Minute) sind Christians getrennte Entscheidungen.
   Erster echter Lauf danach an einem Doku-PR, dann Code-PR.
