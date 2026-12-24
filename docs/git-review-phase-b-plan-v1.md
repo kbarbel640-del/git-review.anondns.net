@@ -1,6 +1,6 @@
 # git-review — Plan Phase B: Review-Knopf mit GLM (v1)
 
-Stand: 24.12.2026, nachts. Nur Plan, nichts gebaut.
+Stand: 24.12.2026, abends. Gebaut, gemergt (PR #1) und live.
 
 ## Ausgangslage, geprüft auf Server01
 
@@ -74,7 +74,7 @@ Leere Modellantwort zählt als Versuch gegen den Tagesdeckel, wie bisher.
 3. DeepSeek-Knopf gleich mitbauen („Ja klar“), nicht erst GLM allein.
    Ausnahme wie im Auto-Reviewer: DeepSeek prüft zeit nicht (Kundencode).
 
-## Gebaut (Branch feat/phase-b-review-knopf, noch nicht gemergt/deployed)
+## Gebaut, gemergt und live (24.12.2026)
 
 - Dashboard: Warteschlange in SQLite, GLM- und DeepSeek-Knopf je PR-Zeile,
   deaktiviert mit Grund bei laufendem Auftrag für denselben Head+Modell
@@ -88,6 +88,9 @@ Leere Modellantwort zählt als Versuch gegen den Tagesdeckel, wie bisher.
   Kein GitHub-Kommentar.
 - Tests: `test-phase-b.py` (19 Prüfungen gegen lokale PHP-Instanz),
   `test-runner.py` (7 Tests mit Mocks, keine echten Modellaufrufe).
-- Offen: Merge, Deploy aufs Webspace und Runner-Installation auf
-  Server01 (Cron jede Minute) sind Christians getrennte Entscheidungen.
-  Erster echter Lauf danach an einem Doku-PR, dann Code-PR.
+- Gemergt via PR #1, Deploy auf den Webspace und Runner auf Server01
+  (Cron jede Minute) sind erfolgt; erste echte Läufe liefen am 24.12.2026
+  abends (GLM/DeepSeek, teils fehlgeschlagen mit ehrlichem Grund).
+- PR #2 hebt den gemeinsamen Kostendeckel auf 20 Versuche/Tag,
+  3 pro PR und Tag, 5 Dollar/Monat (`runner.py`). Ob die neue
+  Runner-Version bereits auf Server01 liegt, ist vor Ort zu prüfen.
