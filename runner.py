@@ -4,22 +4,29 @@
 Holt einen wartenden Auftrag vom Dashboard, prueft den PR mit GLM oder
 DeepSeek und meldet das Ergebnis ans Dashboard zurueck. Kein Kommentar
 an GitHub, kein Merge. Auto-Reviewer bleibt an; manuelle Laeufe zaehlen
-in dieselbe State-Datei und dieselben Deckel wie er (5 Versuche/Tag,
-2 pro PR und Tag, 1 Dollar/Monat, Diff max. 60.000 Zeichen) und teilen
+in dieselbe State-Datei und dieselben Deckel wie er (20 Versuche/Tag,
+3 pro PR, Modell und Tag, 5 Dollar/Monat, Diff max. 60.000 Zeichen) und teilen
 sich seine Sperrdatei, damit nie zwei Laeufe gleichzeitig anfassen.
 
 Diff-Aufbereitung, Prompt, Preise und Deckel-Logik sind aus
 /opt/glm-reviewer/glm_reviewer.py auf Server01 uebernommen, nicht neu
 erfunden. DeepSeek prueft zeit nicht (Kundencode), wie dort.
 
-Laeuft spaeter auf Server01 per Cron (jede Minute), Installation ist
-Christians getrennte Entscheidung. Tokens bleiben in Dateien dort:
+Laeuft auf Server01 per Cron (jede Minute), seit 24.12.2026 deployt.
+Tokens bleiben in Dateien dort:
   GitHub:    /etc/glm-reviewer/github.token
   Sync:      /etc/git-review-sync/sync.token
   DeepSeek:  /etc/genesis/deepseek-api.key
 Alle Pfade per Umgebungsvariable ueberschreibbar (Tests).
 """
-import datetime, fcntl, json, os, re, sys, time, urllib.error, urllib.request
+import datetime, fcntl, glob, json, os, re, sys, time, urllib.error, urllib.request
+from zoneinfo import ZoneInfo
+
+BERLIN = ZoneInfo('Europe/Berlin')
+
+
+def jetzt():
+    return datetime.datetime.now(BERLIN)
 
 OWNER = 'kbarbel640-del'
 REPOS = ['GENESIS', 'zeit', 'SayHiDashBoard_v3', 'spectra', 'trading']
@@ -35,8 +42,8 @@ DS_NICHT = ['zeit']                      # Kundencode geht nicht an DeepSeek
 DS_REIN, DS_RAUS = 0.30, 1.20            # Stosszeit-Preis, also eher zu hoch gerechnet
 DS_MAX_TOKENS = 48000                    # Denk-Modell: Reasoning braucht Platz, sonst leere Antwort
 # Nie ans Modell schicken:
-TABU = re.compile(r'(^|/)(\.env[^/]*|id_rsa[^/]*|id_ed25519[^/]*|[^/]*\.(pem|key|p12|pfx|jks|keystore|sql|gz|zip|sqlite3?|db|log|token)|[^/]*\.bak[^/]*|package-lock\.json|[^/]*\.min\.(js|css))$', re.I)
-GEHEIM = re.compile(r'(ghp_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xai-\w{20,}|AKIA[0-9A-Z]{16}|-----BEGIN[^\n]*PRIVATE KEY-----|(?i:(?:password|passwd|secret|token|api[_-]?key|db_pass)\w*["\']?\s*(?:=>|[:=])\s*["\']?)[^\s"\',;]{8,})')
+TABU = re.compile(r'(^|/)([^/]*\.env[^/]*|[^/]*credentials[^/]*|[^/]*secret[^/]*|id_rsa[^/]*|id_ed25519[^/]*|[^/]*\.(pem|key|p12|pfx|jks|keystore|sql|gz|zip|sqlite3?|db|log|token)|[^/]*\.bak[^/]*|package-lock\.json|[^/]*\.min\.(js|css))$', re.I)
+GEHEIM = re.compile(r'(ghp_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xai-\w{20,}|AKIA[0-9A-Z]{16}|-----BEGIN[^\n]*PRIVATE KEY-----|(?i:(?:ftp_pass|password|passwd|pass|pwd|secret|token|auth|cookie|session|private|dsn|database_url|api[_-]?key|db_pass)\w*["\']?\s*(?:=>|[:=])\s*["\']?)[^\s"\',;]{8,})')
 
 ETC = os.environ.get('GLM_ETC', '/etc/glm-reviewer')
 VAR = os.environ.get('GLM_VAR', '/var/lib/glm-reviewer')
@@ -59,7 +66,7 @@ PROMPT = ('Du bist ein strenger Code-Reviewer. Pruefe NUR den Git-Diff unten. De
 
 
 def log(*a):
-    print(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), *a, flush=True)
+    print(jetzt().strftime('%Y-%m-%d %H:%M:%S'), *a, flush=True)
 
 
 def laden():
@@ -177,7 +184,8 @@ def diff_aufbereiten(diff):
 
 
 def verbrauch(s):
-    heute, monat = datetime.date.today().isoformat(), datetime.date.today().isoformat()[:7]
+    heute = jetzt().date().isoformat()
+    monat = heute[:7]
     tag = [v for v in s['versuche'] if v['tag'] == heute]
     return tag, sum(v['kosten'] for v in s['versuche'] if v['tag'][:7] == monat)
 
@@ -194,7 +202,7 @@ def grenze(s, m, key=None):
 
 
 def sperren(s, wo, grund):
-    s['gesperrt'][wo] = datetime.datetime.now().strftime('%d.%m.%Y %H:%M ') + grund
+    s['gesperrt'][wo] = jetzt().strftime('%d.%m.%Y %H:%M ') + grund
     speichern(s)
     log(f'GESPERRT {wo}: {grund}')
 
@@ -218,6 +226,31 @@ def melden(job_id, ok, **felder):
         with open(datei, 'w') as f:
             json.dump(daten, f, ensure_ascii=False, indent=1)
         log(f'Ergebnis fuer Auftrag {job_id} nicht ans Dashboard meldbar: {e}. Liegt in {datei}')
+
+
+def ausstehende_melden():
+    """Lokal abgelegte Ergebnisse erneut zustellen (Zustell-Warteschlange).
+
+    Erfolg: Datei wird mit Zeitstempel umbenannt (.gesendet-...), nicht
+    geloescht, damit der Verlauf nachvollziehbar bleibt. 409 vom Dashboard
+    heisst: Auftrag ist nicht mehr 'laeuft' (z. B. Timeout dort), dann
+    .verworfen-... umbenennen statt endlos wiederholen.
+    """
+    for datei in sorted(glob.glob(VAR + '/review_manuell_auftrag*.json')):
+        try:
+            with open(datei) as f:
+                daten = json.load(f)
+            dashboard('job-result', daten)
+            os.replace(datei, datei + '.gesendet-' + jetzt().strftime('%Y%m%d%H%M%S'))
+            log(f"Ausstehendes Ergebnis fuer Auftrag {daten.get('id')} nachgemeldet.")
+        except urllib.error.HTTPError as e:
+            if e.code == 409:
+                os.replace(datei, datei + '.verworfen-' + jetzt().strftime('%Y%m%d%H%M%S'))
+                log(f'Ausstehendes Ergebnis {datei} verworfen: Auftrag nicht mehr laufend.')
+            else:
+                log(f'Ausstehendes Ergebnis {datei} weiter nicht meldbar: HTTP {e.code}')
+        except Exception as e:
+            log(f'Ausstehendes Ergebnis {datei} weiter nicht meldbar: {e}')
 
 
 def bearbeiten(job):
@@ -272,7 +305,7 @@ def bearbeiten(job):
 
     # Versuch VOR der Anfrage speichern, mit vorsichtig geschaetzten Kosten.
     # Auch gescheiterte Versuche zaehlen fuer Tages- und Monatslimit.
-    versuch = {'tag': datetime.date.today().isoformat(), 'pr': key, 'sha': sha[:7],
+    versuch = {'tag': jetzt().date().isoformat(), 'pr': key, 'sha': sha[:7],
                'mit': m, 'kosten': RESERVE[m], 'ergebnis': 'offen', 'manuell': True}
     fertig[key] = sha
     s['versuche'].append(versuch)
@@ -287,6 +320,8 @@ def bearbeiten(job):
     except Exception as e:
         fehler = str(e) or type(e).__name__
     versuch['ergebnis'] = 'Fehler: ' + fehler if fehler else 'ok'
+    if fehler and fertig.get(key) == sha:
+        del fertig[key]   # nicht erledigt: Auto-Reviewer darf den Head erneut pruefen
     speichern(s)
     dauer = round(time.time() - start, 1)
     if fehler:
@@ -306,6 +341,7 @@ def main():
     except BlockingIOError:
         log('Auto-Reviewer oder Runner laeuft schon, Auftrag bleibt warten.')
         return
+    ausstehende_melden()
     antwort = dashboard('claim')
     job = antwort.get('job')
     if not job:
