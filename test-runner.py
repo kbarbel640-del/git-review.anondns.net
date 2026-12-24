@@ -100,6 +100,18 @@ class RunnerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.optionen_pruefen(dict(runner.DEFAULT_OPTIONS, max_pro_tag=-1))
 
+    def test_optionen_fallback_bei_fehler(self):
+        alt = runner.dashboard
+        runner.dashboard = lambda action, daten=None: (_ for _ in ()).throw(OSError('weg'))
+        try:
+            self.assertEqual(runner.optionen_laden(), runner.DEFAULT_OPTIONS)
+        finally:
+            runner.dashboard = alt
+        with self.assertRaises(ValueError):
+            runner.optionen_pruefen(dict(runner.DEFAULT_OPTIONS, max_pro_tag=1000))
+        with self.assertRaises(ValueError):
+            runner.optionen_pruefen(dict(runner.DEFAULT_OPTIONS, max_dollar_pro_monat=1000))
+
     def test_deepseek_zeit_abgelehnt(self):
         runner.bearbeiten({"id": 2, "repo": "zeit", "number": 53,
                            "head_sha": SHA, "model": "deepseek"})
