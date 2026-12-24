@@ -50,52 +50,6 @@ function db(): PDO {
         WHERE status IN ('wartet','laeuft')");
     return $pdo;
 }
-function optionenStandard(): array {
-    return [
-        'max_pro_tag' => 20,
-        'max_pro_pr_und_tag' => 3,
-        'max_dollar_pro_monat' => 5.00,
-        'max_zeichen' => 60000,
-    ];
-}
-function optionenPruefen(array $input): array {
-    $optionen = [];
-    foreach ([
-        'max_pro_tag' => [0, 1000],
-        'max_pro_pr_und_tag' => [0, 100],
-        'max_zeichen' => [1000, 200000],
-    ] as $key => [$min, $max]) {
-        $value = filter_var($input[$key] ?? null, FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => $min, 'max_range' => $max],
-        ]);
-        if ($value === false) {
-            throw new InvalidArgumentException("Ungültiger Wert für $key.");
-        }
-        $optionen[$key] = $value;
-    }
-    $budget = $input['max_dollar_pro_monat'] ?? null;
-    if (!is_numeric($budget) || (float)$budget < 0 || (float)$budget > 1000) {
-        throw new InvalidArgumentException('Ungültiger Wert für max_dollar_pro_monat.');
-    }
-    $optionen['max_dollar_pro_monat'] = round((float)$budget, 2);
-    return $optionen;
-}
-function optionenLesen(PDO $pdo): array {
-    $raw = $pdo->query("SELECT v FROM meta WHERE k='options'")->fetchColumn();
-    if ($raw === false) { return optionenStandard(); }
-    $saved = json_decode((string)$raw, true);
-    if (!is_array($saved)) { return optionenStandard(); }
-    try {
-        return optionenPruefen(array_merge(optionenStandard(), $saved));
-    } catch (InvalidArgumentException $e) {
-        return optionenStandard();
-    }
-}
-function optionenSpeichern(PDO $pdo, array $optionen): void {
-    $pdo->prepare("INSERT INTO meta(k,v) VALUES('options',?)
-        ON CONFLICT(k) DO UPDATE SET v=excluded.v")
-        ->execute([json_encode($optionen, JSON_UNESCAPED_UNICODE)]);
-}
 function syncTokenOk(array $config): bool {
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     $token = str_starts_with($auth, 'Bearer ') ? substr($auth, 7)
@@ -161,16 +115,12 @@ if (($_GET['action'] ?? '') === 'import') {
 
 
 // --- Runner-Endpunkte: Auftrag abholen / Ergebnis melden, Token-geschuetzt ---
-if (in_array($_GET['action'] ?? '', ['claim', 'job-result', 'runner-options'], true)) {
+if (in_array($_GET['action'] ?? '', ['claim', 'job-result'], true)) {
     header('Content-Type: application/json');
     if (!syncTokenOk($config)) {
         http_response_code(403); echo '{"ok":false,"error":"forbidden"}'; exit;
     }
     $pdo = db();
-    if ($_GET['action'] === 'runner-options') {
-        echo json_encode(['ok' => true, 'options' => optionenLesen($pdo)]);
-        exit;
-    }
     if ($_GET['action'] === 'claim') {
         $pdo->beginTransaction();
         $job = $pdo->query("SELECT * FROM jobs WHERE status='wartet'
@@ -275,50 +225,15 @@ if (empty($_SESSION['admin'])) {
     exit;
 }
 
-$pdo = db();
-if (($_GET['action'] ?? '') === 'options') {
-    $fehler = '';
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        if (!csrfOk()) {
-            $fehler = 'Formular abgelaufen, bitte neu laden.';
-        } else {
-            try {
-                $optionen = optionenPruefen($_POST);
-                optionenSpeichern($pdo, $optionen);
-                header('Location: ./?action=options&msg=' . urlencode('Optionen gespeichert.'));
-                exit;
-            } catch (InvalidArgumentException $e) {
-                $fehler = $e->getMessage();
-            }
-        }
-    }
-    $optionen = optionenLesen($pdo);
-    $msg = (string)($_GET['msg'] ?? '');
-    $body = '<p><a href="./">← Übersicht</a></p><h1>Optionen</h1>'
-        . '<div class="card"><p class="muted">Der manuelle Runner lädt diese Werte bei jedem Auftrag. '
-        . 'Der Auto-Reviewer wird durch dieses Panel nicht verändert.</p>'
-        . ($fehler ? '<p class="err">' . h($fehler) . '</p>' : '')
-        . ($msg !== '' ? '<p>' . h($msg) . '</p>' : '')
-        . '<form method="post" action="?action=options">'
-        . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
-        . '<label>Läufe pro Tag (0 = keine)</label>'
-        . '<input type="number" name="max_pro_tag" min="0" max="1000" required value="'
-        . h($optionen['max_pro_tag']) . '">'
-        . '<label>Läufe pro PR, Modell und Tag (0 = keine)</label>'
-        . '<input type="number" name="max_pro_pr_und_tag" min="0" max="100" required value="'
-        . h($optionen['max_pro_pr_und_tag']) . '">'
-        . '<label>Kosten pro Monat in USD (0 = kein Budget)</label>'
-        . '<input type="number" name="max_dollar_pro_monat" min="0" max="1000" step="0.01" required value="'
-        . h($optionen['max_dollar_pro_monat']) . '">'
-        . '<label>Maximale Diff-Länge pro Review in Zeichen</label>'
-        . '<input type="number" name="max_zeichen" min="1000" max="200000" step="1000" required value="'
-        . h($optionen['max_zeichen']) . '">'
-        . '<p><button>Optionen speichern</button></p></form></div>';
-    page('Optionen', $body);
-    exit;
-}
-
 // --- Auftrag anlegen (Knopf), Login + CSRF ---
+$pdo = db();
+// Timeout-Recovery: laeuft ein Auftrag seit ueber 20 Minuten ohne
+// Rueckmeldung, ist der Runner weg. Ehrlich als fehlgeschlagen markieren,
+// statt ewig "laeuft" zu zeigen und den Knopf zu blockieren.
+$pdo->prepare("UPDATE jobs SET status='fehlgeschlagen', finished_at=?,
+    error='Timeout, Runner hat sich nicht zurückgemeldet'
+    WHERE status='laeuft' AND started_at < ?")
+    ->execute([gmdate('c'), gmdate('c', time() - 1200)]);
 if (($_GET['action'] ?? '') === 'enqueue' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $repo = (string)($_POST['repo'] ?? '');
     $number = (int)($_POST['number'] ?? 0);
@@ -403,8 +318,7 @@ $body = '<div class="top"><h1>Offene Pull Requests</h1>'
     . h($synced ? berlin($synced) : 'noch kein Sync')
     . '</p>';
 if (!empty($_GET['msg'])) { $body .= '<div class="card">' . h($_GET['msg']) . '</div>'; }
-$body .= '<p class="row"><a class="chip" href="./">alle</a>'
-    . ' <a class="chip" href="?action=options">Optionen</a>';
+$body .= '<p class="row"><a class="chip" href="./">alle</a>';
 foreach ($counts as $c) {
     $body .= ' <a class="chip" href="?repo=' . h(urlencode($c['repo'])) . '">'
         . h($c['repo']) . ' · ' . (int)$c['c'] . '</a>';

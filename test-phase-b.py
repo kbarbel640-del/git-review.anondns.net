@@ -7,7 +7,7 @@ Auftrag anlegen, Doppelklick, Claim ohne/mit Token, Ergebnis zurueck,
 Fehler zurueck, DeepSeek-zeit abgelehnt, Uebersicht und Detail zeigen
 Status/Verdikt/Fehler.
 """
-import hashlib, http.cookiejar, json, pathlib, re, shutil, subprocess, time
+import datetime, hashlib, http.cookiejar, json, pathlib, re, shutil, sqlite3, subprocess, time
 import urllib.error, urllib.parse, urllib.request
 
 HIER = pathlib.Path(__file__).resolve().parent
@@ -154,6 +154,24 @@ try:
     s, b = req("/")
     check("DeepSeek: fehlgeschlagen" in b and "leere Antwort" in b,
           "Uebersicht zeigt Fehler ehrlich, nicht als sauber")
+
+    # Timeout-Recovery: Auftrag laeuft seit ueber 20 Minuten ohne Rueckmeldung
+    s, b = req("/")
+    s, b = req("/?action=enqueue", {"csrf": csrf(b), "repo": "spectra",
+                                    "number": "3", "model": "glm"})
+    check("wartet" in b, "Timeout-Test: Auftrag angelegt")
+    s, b = req("/?action=claim", raw=b"{}", headers={
+        "X-Sync-Token": SYNC, "Content-Type": "application/json"})
+    job3 = json.loads(b)["job"]
+    check(job3 and job3["status"] == "laeuft", "Timeout-Test: Auftrag laeuft")
+    alt = (datetime.datetime.now(datetime.timezone.utc)
+           - datetime.timedelta(minutes=30)).isoformat()
+    con = sqlite3.connect(APP / "data" / "dashboard.sqlite")
+    con.execute("UPDATE jobs SET started_at=? WHERE id=?", (alt, job3["id"]))
+    con.commit(); con.close()
+    s, b = req("/")
+    check("GLM: fehlgeschlagen" in b and "Timeout, Runner hat sich nicht" in b,
+          "Timeout: Uebersicht markiert haengenden Auftrag als fehlgeschlagen")
 
     print(f"ALLE {n} TESTS GRUEN")
 finally:

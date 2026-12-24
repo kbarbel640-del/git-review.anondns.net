@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runner-Tests mit Mocks. Keine echten GitHub-/Modellaufrufe, keine Kosten."""
-import datetime, json, os, pathlib, tempfile, unittest
+import datetime, glob, json, os, pathlib, tempfile, unittest, urllib.error
 
 TMP = tempfile.mkdtemp(prefix="runner-test-")
 os.environ["GLM_VAR"] = TMP
@@ -106,6 +106,51 @@ class RunnerTest(unittest.TestCase):
         _, ok, f = self.gemeldet[0]
         self.assertFalse(ok)
         self.assertIn("Kundencode", f["error"])
+
+    def test_ftp_env_und_zugangsdaten_nie_ans_modell(self):
+        diff = ("diff --git a/ftp.env b/ftp.env\n--- a/ftp.env\n+++ b/ftp.env\n"
+                "@@ -1 +1 @@\n-FTP_PASS=alt\n+FTP_PASS=synthetisch-nicht-echt-123\n"
+                "diff --git a/config/credentials.json b/config/credentials.json\n"
+                "--- a/config/credentials.json\n+++ b/config/credentials.json\n"
+                "@@ -1 +1 @@\n-{}\n+{\"x\": 1}\n"
+                "diff --git a/app.php b/app.php\n--- a/app.php\n+++ b/app.php\n"
+                "@@ -1 +1 @@\n-$a = 1;\n+$a = 2; // FTP_PASS = 'synthetisch-nicht-echt-456'\n")
+        text, weg = runner.diff_aufbereiten(diff)
+        self.assertIn("ftp.env (ausgeschlossen)", weg)
+        self.assertIn("config/credentials.json (ausgeschlossen)", weg)
+        self.assertNotIn("synthetisch-nicht-echt", text)
+        self.assertIn("[ENTFERNT]", text)
+
+    def test_leere_antwort_nicht_erledigt(self):
+        runner.ollama = lambda prompt: ("", 0.0002, 1000, 0)
+        runner.bearbeiten(dict(JOB))
+        s = self.state()
+        self.assertNotIn("kbarbel640-del/spectra#3", s["erledigt"])
+
+    def test_berlin_zeit(self):
+        self.assertEqual(runner.jetzt().tzinfo.key, "Europe/Berlin")
+        s = {"versuche": [{"tag": runner.jetzt().date().isoformat(), "kosten": 0.01}]}
+        tag, monat = runner.verbrauch(s)
+        self.assertEqual(len(tag), 1)
+        self.assertEqual(monat, 0.01)
+
+    def test_ausstehende_melden(self):
+        datei = pathlib.Path(TMP) / "review_manuell_auftrag99.json"
+        datei.write_text(json.dumps({"id": 99, "ok": True, "result": "x"}))
+        runner.dashboard = lambda action, daten=None: {"ok": True}
+        runner.ausstehende_melden()
+        self.assertFalse(datei.exists())
+        self.assertEqual(len(glob.glob(str(datei) + ".gesendet-*")), 1)
+
+    def test_ausstehende_verworfen_bei_409(self):
+        datei = pathlib.Path(TMP) / "review_manuell_auftrag98.json"
+        datei.write_text(json.dumps({"id": 98, "ok": True, "result": "x"}))
+        def kaputt(action, daten=None):
+            raise urllib.error.HTTPError("url", 409, "conflict", None, None)
+        runner.dashboard = kaputt
+        runner.ausstehende_melden()
+        self.assertFalse(datei.exists())
+        self.assertEqual(len(glob.glob(str(datei) + ".verworfen-*")), 1)
 
     def test_deepseek_erfolg(self):
         runner.bearbeiten(dict(JOB, model="deepseek"))
