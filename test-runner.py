@@ -85,6 +85,33 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("Tageslimit", f["error"])
         self.assertEqual(gerufen, [])
 
+    def test_optionen_steuern_deckel_und_diff(self):
+        optionen = dict(runner.DEFAULT_OPTIONS, max_pro_tag=0)
+        self.assertIn('Tageslimit 0', runner.grenze(
+            {'versuche': []}, 'GLM', optionen=optionen))
+        text, weg = runner.diff_aufbereiten(DIFF, max_zeichen=1)
+        self.assertEqual(text, '')
+        self.assertIn('app.php (zu lang)', weg)
+
+    def test_optionen_pruefen(self):
+        optionen = runner.optionen_pruefen(dict(
+            runner.DEFAULT_OPTIONS, max_dollar_pro_monat=7.5))
+        self.assertEqual(optionen['max_dollar_pro_monat'], 7.5)
+        with self.assertRaises(ValueError):
+            runner.optionen_pruefen(dict(runner.DEFAULT_OPTIONS, max_pro_tag=-1))
+
+    def test_optionen_fallback_bei_fehler(self):
+        alt = runner.dashboard
+        runner.dashboard = lambda action, daten=None: (_ for _ in ()).throw(OSError('weg'))
+        try:
+            self.assertEqual(runner.optionen_laden(), runner.DEFAULT_OPTIONS)
+        finally:
+            runner.dashboard = alt
+        with self.assertRaises(ValueError):
+            runner.optionen_pruefen(dict(runner.DEFAULT_OPTIONS, max_pro_tag=1000))
+        with self.assertRaises(ValueError):
+            runner.optionen_pruefen(dict(runner.DEFAULT_OPTIONS, max_dollar_pro_monat=1000))
+
     def test_deepseek_zeit_abgelehnt(self):
         runner.bearbeiten({"id": 2, "repo": "zeit", "number": 53,
                            "head_sha": SHA, "model": "deepseek"})

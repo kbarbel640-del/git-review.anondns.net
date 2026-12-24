@@ -46,3 +46,13 @@ wegdiskutieren, bei Gelegenheit durch eine verschlüsselte Route ersetzen.
 Keine im Repo. `config.php` (nur Hashes), Zugangsdaten, Tokens und die
 Datenbank sind per `.gitignore` ausgeschlossen und liegen auf dem
 Webspace, auf Server01 bzw. auf der SD-Karte.
+
+## Optionen: ein Topf
+
+Das Optionspanel im Dashboard (?action=options) steuert Laeufe pro Tag,
+Laeufe pro PR/Modell/Tag, Monatsbudget und Diff-Laenge. Auto-Reviewer
+(/opt/glm-reviewer/glm_reviewer.py) und manueller Runner laden dieselben
+Werte ueber den token-geschuetzten Endpunkt ?action=runner-options,
+validieren sie mit denselben Grenzen (0-100, 0-20, 0-50 Dollar,
+1.000-120.000 Zeichen) und fallen bei Fehler auf die Defaults
+20 / 3 / 5 Dollar / 60.000 Zeichen zurueck, ehrlich geloggt.

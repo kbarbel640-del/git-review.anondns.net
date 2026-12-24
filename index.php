@@ -50,6 +50,52 @@ function db(): PDO {
         WHERE status IN ('wartet','laeuft')");
     return $pdo;
 }
+function optionenStandard(): array {
+    return [
+        'max_pro_tag' => 20,
+        'max_pro_pr_und_tag' => 3,
+        'max_dollar_pro_monat' => 5.00,
+        'max_zeichen' => 60000,
+    ];
+}
+function optionenPruefen(array $input): array {
+    $optionen = [];
+    foreach ([
+        'max_pro_tag' => [0, 100],
+        'max_pro_pr_und_tag' => [0, 20],
+        'max_zeichen' => [1000, 120000],
+    ] as $key => [$min, $max]) {
+        $value = filter_var($input[$key] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => $min, 'max_range' => $max],
+        ]);
+        if ($value === false) {
+            throw new InvalidArgumentException("Ungültiger Wert für $key.");
+        }
+        $optionen[$key] = $value;
+    }
+    $budget = $input['max_dollar_pro_monat'] ?? null;
+    if (!is_numeric($budget) || (float)$budget < 0 || (float)$budget > 50) {
+        throw new InvalidArgumentException('Ungültiger Wert für max_dollar_pro_monat.');
+    }
+    $optionen['max_dollar_pro_monat'] = round((float)$budget, 2);
+    return $optionen;
+}
+function optionenLesen(PDO $pdo): array {
+    $raw = $pdo->query("SELECT v FROM meta WHERE k='options'")->fetchColumn();
+    if ($raw === false) { return optionenStandard(); }
+    $saved = json_decode((string)$raw, true);
+    if (!is_array($saved)) { return optionenStandard(); }
+    try {
+        return optionenPruefen(array_merge(optionenStandard(), $saved));
+    } catch (InvalidArgumentException $e) {
+        return optionenStandard();
+    }
+}
+function optionenSpeichern(PDO $pdo, array $optionen): void {
+    $pdo->prepare("INSERT INTO meta(k,v) VALUES('options',?)
+        ON CONFLICT(k) DO UPDATE SET v=excluded.v")
+        ->execute([json_encode($optionen, JSON_UNESCAPED_UNICODE)]);
+}
 function syncTokenOk(array $config): bool {
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     $token = str_starts_with($auth, 'Bearer ') ? substr($auth, 7)
@@ -115,12 +161,16 @@ if (($_GET['action'] ?? '') === 'import') {
 
 
 // --- Runner-Endpunkte: Auftrag abholen / Ergebnis melden, Token-geschuetzt ---
-if (in_array($_GET['action'] ?? '', ['claim', 'job-result'], true)) {
+if (in_array($_GET['action'] ?? '', ['claim', 'job-result', 'runner-options'], true)) {
     header('Content-Type: application/json');
     if (!syncTokenOk($config)) {
         http_response_code(403); echo '{"ok":false,"error":"forbidden"}'; exit;
     }
     $pdo = db();
+    if ($_GET['action'] === 'runner-options') {
+        echo json_encode(['ok' => true, 'options' => optionenLesen($pdo)]);
+        exit;
+    }
     if ($_GET['action'] === 'claim') {
         $pdo->beginTransaction();
         $job = $pdo->query("SELECT * FROM jobs WHERE status='wartet'
@@ -263,6 +313,45 @@ if (($_GET['action'] ?? '') === 'enqueue' && $_SERVER['REQUEST_METHOD'] === 'POS
     header('Location: ./?msg=' . urlencode($msg)); exit;
 }
 
+
+// --- Optionen: ein Topf fuer Auto-Reviewer und manuellen Knopf ---
+if (($_GET['action'] ?? '') === 'options') {
+    $fehler = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!csrfOk()) {
+            $fehler = 'Formular abgelaufen, bitte neu laden.';
+        } else {
+            try {
+                optionenSpeichern($pdo, optionenPruefen($_POST));
+                header('Location: ./?action=options&msg=' . urlencode('Optionen gespeichert.'));
+                exit;
+            } catch (InvalidArgumentException $e) {
+                $fehler = $e->getMessage();
+            }
+        }
+    }
+    $optionen = optionenLesen($pdo);
+    $msg = (string)($_GET['msg'] ?? '');
+    $feld = function (string $name, string $label, string $step = '1') use ($optionen): string {
+        return '<p><label>' . h($label) . '<br><input type="number" name="' . h($name)
+            . '" step="' . h($step) . '" value="' . h((string)$optionen[$name]) . '" required></label></p>';
+    };
+    $body = '<p><a href="./">← Übersicht</a></p><h1>Optionen</h1>'
+        . '<div class="card"><p class="muted">Ein Topf: Auto-Reviewer und manueller Knopf '
+        . 'laden diese Werte bei jedem Lauf. Bei Fehler gelten die Defaults '
+        . '20 / 3 / 5 Dollar / 60.000 Zeichen.</p>'
+        . ($msg ? '<p>' . h($msg) . '</p>' : '')
+        . ($fehler ? '<p class="err">' . h($fehler) . '</p>' : '')
+        . '<form method="post"><input type="hidden" name="csrf" value="' . h(csrf()) . '">'
+        . $feld('max_pro_tag', 'Läufe pro Tag (0–100)')
+        . $feld('max_pro_pr_und_tag', 'Läufe pro PR, Modell und Tag (0–20)')
+        . $feld('max_dollar_pro_monat', 'Monatsbudget in Dollar (0–50)', '0.01')
+        . $feld('max_zeichen', 'Diff-Länge in Zeichen (1.000–120.000)')
+        . '<p><button>Speichern</button></p></form></div>';
+    page('Optionen — git-review', $body);
+    exit;
+}
+
 // --- Ergebnis-Detail ---
 if (isset($_GET['job'])) {
     $st = $pdo->prepare('SELECT * FROM jobs WHERE id=?');
@@ -314,6 +403,7 @@ $body = '<div class="top"><h1>Offene Pull Requests</h1>'
     . '<form class="inline" method="post" action="?action=logout">'
     . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
     . '<button>Abmelden</button></form></div>'
+    . '<p><a href="./?action=options">Optionen: Limits für Auto und Knopf</a></p>'
     . '<p class="muted">Phase B: Review per Knopf, Ergebnis nur hier. Stand: '
     . h($synced ? berlin($synced) : 'noch kein Sync')
     . '</p>';

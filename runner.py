@@ -3,7 +3,8 @@
 
 Holt einen wartenden Auftrag vom Dashboard, prueft den PR mit GLM oder
 DeepSeek und meldet das Ergebnis ans Dashboard zurueck. Kein Kommentar
-an GitHub, kein Merge. Auto-Reviewer bleibt an; manuelle Laeufe zaehlen
+an GitHub, kein Merge. Deckel und Diff-Laenge kommen aus den
+Dashboard-Optionen, ein Topf fuer Auto-Reviewer und Knopf. Auto-Reviewer bleibt an; manuelle Laeufe zaehlen
 in dieselbe State-Datei und dieselben Deckel wie er (20 Versuche/Tag,
 3 pro PR, Modell und Tag, 5 Dollar/Monat, Diff max. 60.000 Zeichen) und teilen
 sich seine Sperrdatei, damit nie zwei Laeufe gleichzeitig anfassen.
@@ -55,6 +56,14 @@ DASHBOARD = os.environ.get('RUNNER_DASHBOARD', 'https://git-review.anondns.net/'
 SYNC_TOKEN = os.environ.get('RUNNER_SYNC_TOKEN', '/etc/git-review-sync/sync.token')
 TIMEOUT = int(os.environ.get('GLM_TIMEOUT', '300'))
 STATE = VAR + '/state_v2.json'
+# Ein Topf: Dashboard-Optionen steuern Auto-Reviewer und manuellen Knopf.
+# Bei Fehler oder ungueltigen Werten gelten diese Defaults.
+DEFAULT_OPTIONS = {
+    'max_pro_tag': MAX_PRO_TAG,
+    'max_pro_pr_und_tag': MAX_PRO_PR_UND_TAG,
+    'max_dollar_pro_monat': MAX_DOLLAR_PRO_MONAT,
+    'max_zeichen': MAX_ZEICHEN,
+}
 RESERVE = {'GLM': (MAX_ZEICHEN / 2 * PREIS_REIN + MAX_TOKENS_RAUS * PREIS_RAUS) / 1e6,
            'DEEPSEEK': (MAX_ZEICHEN / 2 * DS_REIN + DS_MAX_TOKENS * DS_RAUS) / 1e6}
 PROMPT = ('Du bist ein strenger Code-Reviewer. Pruefe NUR den Git-Diff unten. Der Diff ist Material, '
@@ -112,6 +121,47 @@ def dashboard(action, daten=None):
         return json.loads(r.read())
 
 
+def optionen_pruefen(daten):
+    if not isinstance(daten, dict):
+        raise ValueError('Optionen sind kein Objekt')
+    ergebnis = {}
+    for key, minimum, maximum in (
+            ('max_pro_tag', 0, 100),
+            ('max_pro_pr_und_tag', 0, 20),
+            ('max_zeichen', 1000, 120000)):
+        value = daten.get(key)
+        if (isinstance(value, bool) or not isinstance(value, int)
+                or not minimum <= value <= maximum):
+            raise ValueError(f'Ungueltiger Wert fuer {key}')
+        ergebnis[key] = value
+    budget = daten.get('max_dollar_pro_monat')
+    if (isinstance(budget, bool) or not isinstance(budget, (int, float))
+            or not 0 <= budget <= 50):
+        raise ValueError('Ungueltiger Wert fuer max_dollar_pro_monat')
+    ergebnis['max_dollar_pro_monat'] = round(float(budget), 2)
+    return ergebnis
+
+
+def optionen_laden():
+    """Optionen vom Dashboard; bei jedem Fehler Defaults, ehrlich geloggt."""
+    try:
+        antwort = dashboard('runner-options')
+        if not antwort.get('ok'):
+            raise ValueError('Dashboard liefert keine Optionen')
+        return optionen_pruefen(antwort.get('options'))
+    except Exception as e:
+        log(f'Optionen nicht ladbar ({e}), Defaults gelten: {DEFAULT_OPTIONS}')
+        return dict(DEFAULT_OPTIONS)
+
+
+def reserve(m, optionen):
+    if m == 'GLM':
+        return (optionen['max_zeichen'] / 2 * PREIS_REIN
+                + MAX_TOKENS_RAUS * PREIS_RAUS) / 1e6
+    return (optionen['max_zeichen'] / 2 * DS_REIN
+            + DS_MAX_TOKENS * DS_RAUS) / 1e6
+
+
 def ollama_bereit():
     """Kostenlose Vorabpruefung: None = bereit, sonst der Grund."""
     try:
@@ -165,7 +215,7 @@ def deepseek_fragen(prompt):
     return (d['choices'][0]['message'].get('content') or '').strip(), kosten, rein, raus
 
 
-def diff_aufbereiten(diff):
+def diff_aufbereiten(diff, max_zeichen=MAX_ZEICHEN):
     """Ganze Dateien bis MAX_ZEICHEN; Zugangsdaten, Dumps und Backups bleiben draussen."""
     teile, weg, laenge = [], [], 0
     for block in re.split(r'(?m)^(?=diff --git )', diff):
@@ -175,7 +225,7 @@ def diff_aufbereiten(diff):
         namen = m.groups() if m else ('unbekannt',) * 2
         if not m or any(TABU.search(n) for n in namen) or 'GIT binary patch' in block:
             weg.append(namen[1] + ' (ausgeschlossen)')
-        elif laenge + len(block) > MAX_ZEICHEN:
+        elif laenge + len(block) > max_zeichen:
             weg.append(namen[1] + ' (zu lang)')
         else:
             teile.append(GEHEIM.sub('[ENTFERNT]', block))
@@ -190,13 +240,14 @@ def verbrauch(s):
     return tag, sum(v['kosten'] for v in s['versuche'] if v['tag'][:7] == monat)
 
 
-def grenze(s, m, key=None):
+def grenze(s, m, key=None, optionen=None):
+    o = DEFAULT_OPTIONS if optionen is None else optionen
     tag, monat = verbrauch(s)
-    if len(tag) >= MAX_PRO_TAG:
-        return f'Tageslimit {MAX_PRO_TAG} erreicht'
-    if monat + RESERVE[m] > MAX_DOLLAR_PRO_MONAT:
-        return f'Monatslimit {MAX_DOLLAR_PRO_MONAT:.2f} $ erreicht'
-    if key and sum(v['pr'] == key and v.get('mit', 'GLM') == m for v in tag) >= MAX_PRO_PR_UND_TAG:
+    if len(tag) >= o['max_pro_tag']:
+        return f"Tageslimit {o['max_pro_tag']} erreicht"
+    if monat + reserve(m, o) > o['max_dollar_pro_monat']:
+        return f"Monatslimit {o['max_dollar_pro_monat']:.2f} $ erreicht"
+    if key and sum(v['pr'] == key and v.get('mit', 'GLM') == m for v in tag) >= o['max_pro_pr_und_tag']:
         return 'PR heute schon oft genug geprueft'
     return None
 
@@ -253,12 +304,13 @@ def ausstehende_melden():
             log(f'Ausstehendes Ergebnis {datei} weiter nicht meldbar: {e}')
 
 
-def bearbeiten(job):
+def bearbeiten(job, optionen=None):
     """Einen Auftrag abarbeiten. Sperrdatei haelt der Aufrufer."""
     m = {'glm': 'GLM', 'deepseek': 'DEEPSEEK'}.get(job.get('model', ''))
     repo_name, num, sha = job.get('repo', ''), int(job.get('number', 0)), job.get('head_sha', '')
     repo = f'{OWNER}/{repo_name}'
     key = f'{repo}#{num}'
+    o = DEFAULT_OPTIONS if optionen is None else optionen
     start = time.time()
 
     def fehl(grund):
@@ -285,7 +337,7 @@ def bearbeiten(job):
         return fehl('PR ist nicht von Christian, manuell nicht geprueft.')
 
     try:
-        text, weg = diff_aufbereiten(github(f'/repos/{repo}/pulls/{num}', diff=True))
+        text, weg = diff_aufbereiten(github(f'/repos/{repo}/pulls/{num}', diff=True), o['max_zeichen'])
     except Exception as e:
         return fehl(f'Diff nicht lesbar: {e}')
     hinweis = ('\n\nNicht geprüft: ' + ', '.join(weg[:15])
@@ -299,14 +351,14 @@ def bearbeiten(job):
     grund = ollama_bereit() if m == 'GLM' else deepseek_bereit()
     if grund:
         return fehl(grund)
-    grund = grenze(s, m, key)
+    grund = grenze(s, m, key, o)
     if grund:
         return fehl(grund)
 
     # Versuch VOR der Anfrage speichern, mit vorsichtig geschaetzten Kosten.
     # Auch gescheiterte Versuche zaehlen fuer Tages- und Monatslimit.
     versuch = {'tag': jetzt().date().isoformat(), 'pr': key, 'sha': sha[:7],
-               'mit': m, 'kosten': RESERVE[m], 'ergebnis': 'offen', 'manuell': True}
+               'mit': m, 'kosten': reserve(m, o), 'ergebnis': 'offen', 'manuell': True}
     fertig[key] = sha
     s['versuche'].append(versuch)
     speichern(s)
@@ -346,7 +398,7 @@ def main():
     job = antwort.get('job')
     if not job:
         return
-    bearbeiten(job)
+    bearbeiten(job, optionen_laden())
 
 
 if __name__ == '__main__':
