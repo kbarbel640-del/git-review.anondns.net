@@ -1,0 +1,31 @@
+# git-review.anondns.net
+
+Review-Dashboard für Christians GitHub-Projekte: offene Pull Requests,
+Reviewer-Stände (frisch/veraltet), später Review-Knopf mit Modellauswahl.
+
+## Stand
+
+- **Phase A live** (24.12.2026): Login, SQLite, PR-Übersicht nur lesend
+  auf dem DeinServerHost-Webspace, PHP 8.4. Kein Merge, kein Deploy,
+  kein Kommentar-Posten aus dem Dashboard.
+- **Sync läuft** auf Server01 alle 10 Minuten (`sync-prs.py`): holt offene
+  PRs von GENESIS, zeit, spectra, SayHiDashBoard_v3 und trading und
+  schiebt sie über den token-geschützten Import-Endpunkt ins Dashboard.
+- **Phase B geplant**: Review-Knopf mit GLM, Warteschlange, Runner auf
+  Server01, gemeinsamer Kostendeckel mit dem automatischen GLM-Reviewer.
+  Siehe `docs/git-review-phase-b-plan-v1.md`.
+
+## Dateien
+
+- `index.php` — Dashboard (Login, Übersicht, Import-Endpunkt)
+- `sync-prs.py` — Sync auf Server01, GitHub-Token bleibt dort
+- `fetch-snapshot.py` — Schnappschuss von Hand holen
+- `upload-ftp.py` — Dashboard per FTP auf den Webspace laden
+- `test-phase-a.py` — Tests gegen eine lokale PHP-Instanz
+- `docs/` — Pläne
+
+## Geheimnisse
+
+Keine im Repo. `config.php` (nur Hashes), Zugangsdaten, Tokens und die
+Datenbank sind per `.gitignore` ausgeschlossen und liegen auf dem
+Webspace, auf Server01 bzw. auf der SD-Karte.

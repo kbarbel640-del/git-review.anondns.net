@@ -1,0 +1,8 @@
+config.php
+data/
+*.env
+*.token
+setup-code.txt
+sync-token.txt*
+ftp.env
+DNS.txt
