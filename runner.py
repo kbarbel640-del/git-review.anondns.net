@@ -38,6 +38,7 @@ MAX_PRO_PR_UND_TAG = 3
 MAX_DOLLAR_PRO_MONAT = 5.00
 MAX_ZEICHEN = 60000                      # Diff-Laenge je Review
 MAX_TOKENS_RAUS = 48000                    # GLM Denk-Modell: Reasoning braucht Platz, sonst leere Antwort
+DENKSTUFEN = ['high', 'low']             # ohne Angabe denkt GLM so lange, dass keine Antwort uebrig bleibt
 DS_MODEL = 'deepseek-flash'
 DS_NICHT = ['zeit']                      # Kundencode geht nicht an DeepSeek
 DS_REIN, DS_RAUS = 0.30, 1.20            # Stosszeit-Preis, also eher zu hoch gerechnet
@@ -54,7 +55,8 @@ DEEPSEEK = os.environ.get('GLM_DEEPSEEK', 'https://api.deepseek.com')
 DS_KEY = os.environ.get('GLM_DS_KEY', '/etc/genesis/deepseek-api.key')
 DASHBOARD = os.environ.get('RUNNER_DASHBOARD', 'https://git-review.anondns.net/')
 SYNC_TOKEN = os.environ.get('RUNNER_SYNC_TOKEN', '/etc/git-review-sync/sync.token')
-TIMEOUT = int(os.environ.get('GLM_TIMEOUT', '300'))
+TIMEOUT = int(os.environ.get('GLM_TIMEOUT', '480'))
+# Zwei Versuche muessen unter den 20 Minuten bleiben, nach denen das Dashboard einen Auftrag aufgibt.
 STATE = VAR + '/state_v2.json'
 # Ein Topf: Dashboard-Optionen steuern Auto-Reviewer und manuellen Knopf.
 # Bei Fehler oder ungueltigen Werten gelten diese Defaults.
@@ -175,18 +177,18 @@ def ollama_bereit():
         return f'Ollama ist nicht erreichbar: {e}'
 
 
-def ollama(prompt):
+def ollama(prompt, denken=DENKSTUFEN[0]):
     req = urllib.request.Request(OLLAMA + '/api/chat',
-        data=json.dumps({'model': MODEL, 'stream': False,
+        data=json.dumps({'model': MODEL, 'stream': False, 'think': denken,
                          'messages': [{'role': 'user', 'content': prompt}],
-                         'options': {'temperature': 0.2, 'num_ctx': 65536,
+                         'options': {'temperature': 0.2, 'num_ctx': 131072,
                                      'num_predict': MAX_TOKENS_RAUS}}).encode(),
         headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         d = json.loads(r.read())
     rein, raus = d.get('prompt_eval_count', 0), d.get('eval_count', 0)
     kosten = (rein * PREIS_REIN + raus * PREIS_RAUS) / 1e6
-    return d['message']['content'].strip(), kosten, rein, raus
+    return (d['message'].get('content') or '').strip(), kosten, rein, raus
 
 
 def deepseek(pfad, daten=None):
@@ -355,34 +357,44 @@ def bearbeiten(job, optionen=None):
     if grund:
         return fehl(grund)
 
-    # Versuch VOR der Anfrage speichern, mit vorsichtig geschaetzten Kosten.
-    # Auch gescheiterte Versuche zaehlen fuer Tages- und Monatslimit.
-    versuch = {'tag': jetzt().date().isoformat(), 'pr': key, 'sha': sha[:7],
-               'mit': m, 'kosten': reserve(m, o), 'ergebnis': 'offen', 'manuell': True}
     fertig[key] = sha
-    s['versuche'].append(versuch)
-    speichern(s)
-
-    fehler, antwort, rein, raus = None, '', 0, 0
-    try:
-        antwort, versuch['kosten'], rein, raus = (ollama if m == 'GLM' else deepseek_fragen)(
-            PROMPT + f'PR: {pr["title"]}\n\n{text}')
-        if not antwort:
-            fehler = 'leere Antwort'
-    except Exception as e:
-        fehler = str(e) or type(e).__name__
-    versuch['ergebnis'] = 'Fehler: ' + fehler if fehler else 'ok'
+    fehler, leer, antwort, kosten, rein, raus = None, False, '', 0, 0, 0
+    # Bei GLM nach leerer Antwort ein zweiter Versuch mit weniger Nachdenken.
+    for denken in (DENKSTUFEN if m == 'GLM' else [None]):
+        if leer and grenze(s, m, key, o):
+            break
+        # Versuch VOR der Anfrage speichern, mit vorsichtig geschaetzten Kosten.
+        # Auch gescheiterte Versuche zaehlen fuer Tages- und Monatslimit.
+        versuch = {'tag': jetzt().date().isoformat(), 'pr': key, 'sha': sha[:7],
+                   'mit': m, 'kosten': reserve(m, o), 'ergebnis': 'offen', 'manuell': True}
+        s['versuche'].append(versuch)
+        speichern(s)
+        frage = PROMPT + f'PR: {pr["title"]}\n\n{text}'
+        try:
+            antwort, versuch['kosten'], r, a = (
+                ollama(frage, denken) if m == 'GLM' else deepseek_fragen(frage))
+            rein, raus = rein + r, raus + a
+            leer = not antwort
+            fehler = 'leere Antwort' if leer else None
+        except Exception as e:
+            fehler, leer = str(e) or type(e).__name__, False
+        versuch['ergebnis'] = 'Fehler: ' + fehler if fehler else 'ok'
+        kosten += versuch['kosten']
+        if not leer:
+            break
+        log(f'{key} mit {m}: leere Antwort (Denkstufe {denken})')
     if fehler and fertig.get(key) == sha:
         del fertig[key]   # nicht erledigt: Auto-Reviewer darf den Head erneut pruefen
     speichern(s)
     dauer = round(time.time() - start, 1)
     if fehler:
-        sperren(s, m, f'Fehler bei {key}: {fehler}')
+        if not leer:      # eine leere Antwort liegt am PR, sie darf die anderen nicht aufhalten
+            sperren(s, m, f'Fehler bei {key}: {fehler}')
         return fehl(f'{m}-Review fehlgeschlagen: {fehler}. Kein automatischer Neuversuch.')
-    log(f"{key} manuell mit {m} geprueft, {versuch['kosten']:.4f} $")
+    log(f"{key} manuell mit {m} geprueft, {kosten:.4f} $")
     melden(job['id'], True, result=antwort + hinweis, verdict=verdikt(antwort),
            duration_s=dauer, tokens_in=rein, tokens_out=raus,
-           cost_usd=versuch['kosten'])
+           cost_usd=kosten)
 
 
 def main():
