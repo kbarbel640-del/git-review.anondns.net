@@ -16,7 +16,8 @@ Reviewer-Stände (frisch/veraltet) und Review-Knopf mit GLM/DeepSeek.
   Runner auf Server01 (Cron jede Minute), gemeinsamer Kostendeckel
   mit dem Auto-Reviewer (der bleibt an): 20 Versuche/Tag, 3 pro PR,
   Modell und Tag, 5 Dollar/Monat. GLM und DeepSeek sind Denk-Modelle,
-  Ausgabelimit 48.000 Token. Ergebnis nur im Dashboard, DeepSeek
+  Ausgabelimit 48.000 Token. GLM denkt mit Stufe „high“, nach
+  einer leeren Antwort einmal mit „low“. Ergebnis nur im Dashboard, DeepSeek
   nicht für zeit (Kundencode). Hängende Aufträge markiert das
   Dashboard nach 20 Minuten als Timeout-Fehlschlag.
   Siehe `docs/git-review-phase-b-plan-v1.md`.

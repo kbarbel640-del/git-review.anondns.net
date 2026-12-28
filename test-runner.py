@@ -24,7 +24,7 @@ class RunnerTest(unittest.TestCase):
                                "title": "Test-PR"})
         runner.ollama_bereit = lambda: None
         runner.deepseek_bereit = lambda: None
-        runner.ollama = lambda prompt: ("Keine Probleme gefunden.", 0.0002, 1000, 50)
+        runner.ollama = lambda prompt, denken=None: ("Keine Probleme gefunden.", 0.0002, 1000, 50)
         runner.deepseek_fragen = lambda prompt: ("Fund: x", 0.0004, 1000, 60)
         state = pathlib.Path(TMP) / "state_v2.json"
         if state.exists():
@@ -50,15 +50,53 @@ class RunnerTest(unittest.TestCase):
         self.assertNotIn("geheim123456", text)
         self.assertIn("[ENTFERNT]", text)
 
-    def test_leere_antwort_fehlgeschlagen_und_gesperrt(self):
-        runner.ollama = lambda prompt: ("", 0.0002, 1000, 0)
+    def test_leere_antwort_zwei_versuche_ohne_sperre(self):
+        stufen = []
+        runner.ollama = lambda prompt, denken: stufen.append(denken) or ("", 0.0002, 1000, 0)
         runner.bearbeiten(dict(JOB))
         _, ok, f = self.gemeldet[0]
         self.assertFalse(ok)
         self.assertIn("leere Antwort", f["error"])
+        self.assertEqual(stufen, ["high", "low"])
         s = self.state()
-        self.assertEqual(len(s["versuche"]), 1)          # zaehlt gegen den Deckel
-        self.assertIn("GLM", s["gesperrt"])              # wie Auto-Reviewer
+        self.assertEqual(len(s["versuche"]), 2)          # beide zaehlen gegen den Deckel
+        self.assertNotIn("GLM", s["gesperrt"])           # haelt andere PRs nicht auf
+
+    def test_zweiter_versuch_rettet_das_review(self):
+        runner.ollama = lambda prompt, denken: (
+            ("", 0.01, 1000, 10) if denken == "high" else ("Fund: y", 0.02, 1000, 20))
+        runner.bearbeiten(dict(JOB))
+        _, ok, f = self.gemeldet[0]
+        self.assertTrue(ok)
+        self.assertAlmostEqual(f["cost_usd"], 0.03)
+        self.assertEqual((f["tokens_in"], f["tokens_out"]), (2000, 30))
+        self.assertEqual([v["ergebnis"] for v in self.state()["versuche"]],
+                         ["Fehler: leere Antwort", "ok"])
+
+    def test_dienstfehler_sperrt_ohne_zweiten_versuch(self):
+        def kaputt(prompt, denken):
+            raise OSError("timed out")
+        runner.ollama = kaputt
+        runner.bearbeiten(dict(JOB))
+        s = self.state()
+        self.assertEqual(len(s["versuche"]), 1)
+        self.assertIn("GLM", s["gesperrt"])
+
+    def test_denkstufe_geht_an_ollama(self):
+        import importlib
+        gesendet = []
+        class Antwort:
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self): return b'{"message": {"content": "x"}}'
+        frisch = importlib.reload(runner)
+        alt = frisch.urllib.request.urlopen
+        frisch.urllib.request.urlopen = lambda req, timeout: gesendet.append(json.loads(req.data)) or Antwort()
+        try:
+            self.assertEqual(frisch.ollama("p", "low")[0], "x")
+        finally:
+            frisch.urllib.request.urlopen = alt
+        self.assertEqual(gesendet[0]["think"], "low")
 
     def test_head_bewegt_kein_versuch(self):
         runner.github = lambda pfad, diff=False: (
@@ -78,7 +116,7 @@ class RunnerTest(unittest.TestCase):
                           "sha": "x", "mit": "GLM", "kosten": 0.01,
                           "ergebnis": "ok"}] * runner.MAX_PRO_TAG}))
         gerufen = []
-        runner.ollama = lambda prompt: gerufen.append(1) or ("x", 0, 0, 0)
+        runner.ollama = lambda prompt, denken=None: gerufen.append(1) or ("x", 0, 0, 0)
         runner.bearbeiten(dict(JOB))
         _, ok, f = self.gemeldet[0]
         self.assertFalse(ok)
@@ -134,7 +172,7 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("[ENTFERNT]", text)
 
     def test_leere_antwort_nicht_erledigt(self):
-        runner.ollama = lambda prompt: ("", 0.0002, 1000, 0)
+        runner.ollama = lambda prompt, denken=None: ("", 0.0002, 1000, 0)
         runner.bearbeiten(dict(JOB))
         s = self.state()
         self.assertNotIn("kbarbel640-del/spectra#3", s["erledigt"])
