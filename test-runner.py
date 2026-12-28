@@ -208,6 +208,77 @@ class RunnerTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(self.state()["deepseek"]["kbarbel640-del/spectra#3"], SHA)
 
+    def test_schwaerzung_laesst_code_lesbar(self):
+        self.assertEqual(runner.sauber("'session_id' => $this->sessionId,"), "'session_id' => $this->sessionId,")
+        self.assertEqual(runner.sauber("'password' => 'hunter2hunter2'"), "'password' => '[ENTFERNT]'")
+        self.assertEqual(runner.sauber('pass="$ecret12345"'), 'pass="[ENTFERNT]"')
+
+    def test_schwaerzung_weitere_schreibweisen(self):
+        for text in ("define('DB_PASSWORD', 'geheim12345');", "$cfg['password'] = 'geheim12345';", "define('FTP_PASS','geheim12345')",
+                     'Authorization: Bearer geheim12345', "'Authorization: Bearer geheim12345geheim12345'", 'DB_PASS=geheim12345'):
+            self.assertNotIn('geheim12345', runner.sauber(text), text)
+        for text in ("$cfg['password'] = $eingabe->wert;", "in_array('token', $namen, true)"):
+            self.assertEqual(runner.sauber(text), text)
+
+    def test_schwaerzung_github_tokens(self):
+        for art in 'pousr':
+            self.assertNotIn('a1B2' * 6, runner.sauber(f'echo gh{art}_' + 'a1B2' * 6), art)
+
+    def test_schwaerzung_wert_mit_trennzeichen(self):
+        for text in ("'password' => 'abc,def12'", 'DB_PASS="abc;def 12"', "define('DB_PASS', 'abc def12')"):
+            self.assertNotIn('def', runner.sauber(text).replace('define', ''), text)
+        text = "$sql = \"WHERE token = '\" . $x . \"' AND id = 1\";"
+        self.assertEqual(runner.sauber(text), text)
+
+    def test_schwaerzung_langer_und_halber_schluessel(self):
+        zeile = '+' + 'MIIabc123+/xyz89' * 4
+        kopf, ende = '+-----BEGIN PRIVATE KEY-----', '+-----END PRIVATE KEY-----'
+        lang = runner.sauber('\n'.join([kopf] + [zeile] * 200 + [ende, '+danach']))
+        halb = runner.sauber('\n'.join([kopf] + [zeile] * 200 + ['', '+danach']))
+        for text in (lang, halb):
+            self.assertNotIn('MIIabc', text)
+            self.assertIn('danach', text)
+
+    def test_schwaerzung_tokens_ohne_namen(self):
+        for anfang in ('xox' + 'b-', 'xapp-', 'glpat-', 'AIza', 'hf_', 'gsk_', 'sk_' + 'live_'):
+            self.assertNotIn('a1B2' * 8, runner.sauber(f'+  send("{anfang}{"a1B2" * 9}")'), anfang)
+
+    def test_schwaerzung_laesst_code_stehen(self):
+        for text in ("$token_query = 'SELECT token FROM sessions WHERE id = ';",
+                     "$session_sql = 'DELETE FROM sessions WHERE id = 1';"):
+            self.assertEqual(runner.sauber(text), text)
+        self.assertIn('einSehrLangerBezeichner = 1',
+                      runner.sauber('M = "-----BEGIN PRIVATE KEY-----"\neinSehrLangerBezeichner = 1'))
+        self.assertNotIn('geheim12345', runner.sauber("$auth_sql = \"UPDATE users SET password='geheim12345'\";"))
+
+    def test_schwaerzung_schluessel_in_code_ohne_ende(self):
+        zeile = 'MIIabc123+/xyz89' * 4
+        for text in ('+$pem = "-----BEGIN PRIVATE KEY-----\\n";\n' + f'+$pem .= "{zeile}\\n";\n' * 3,
+                     '"-----BEGIN RSA PRIVATE KEY-----\\n" +\n' + f'  "{zeile}\\n" +\n' * 3,
+                     f'-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,AB\n\n{zeile}\n{zeile}'):
+            self.assertNotIn('MIIabc', runner.sauber(text))
+
+    def test_datenordner_tiefer_im_baum(self):
+        for pfad in ('var/x.php', 'data/a.txt', 'src/data/export.json', 'modules/var/state.txt', 'a/backup/b.csv'):
+            self.assertTrue(runner.TABU.search(pfad), pfad)
+        for pfad in ('src/data/Laden.php', 'src/Database.php', 'app/variable/x.txt'):
+            self.assertFalse(runner.TABU.search(pfad), pfad)
+
+    def test_nur_echte_binaerdateien_fallen_raus(self):
+        kopf = 'diff --git a/x.py b/x.py\n@@ -0,0 +1 @@\n'
+        self.assertEqual(runner.diff_aufbereiten(kopf + "+if 'GIT binary patch' in t:\n")[1], [])
+        self.assertEqual(runner.diff_aufbereiten(kopf + 'GIT binary patch\nliteral 5\n')[1], ['x.py (ausgeschlossen)'])
+
+    def test_geheimnis_im_titel_geht_nicht_ans_modell(self):
+        fragen = []
+        runner.github = lambda pfad, diff=False: (
+            DIFF if diff else {"head": {"sha": SHA}, "user": {"login": "kbarbel640-del"},
+                               "title": "password=geheim12345"})
+        runner.ollama = lambda prompt, denken: fragen.append(prompt) or ("ok", 0, 1, 1)
+        runner.bearbeiten(dict(JOB))
+        self.assertEqual(len(fragen), 1)
+        self.assertNotIn("geheim12345", fragen[0])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

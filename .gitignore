@@ -6,3 +6,4 @@ setup-code.txt
 sync-token.txt*
 ftp.env
 DNS.txt
+__pycache__/

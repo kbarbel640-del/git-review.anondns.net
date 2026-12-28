@@ -44,8 +44,22 @@ DS_NICHT = ['zeit']                      # Kundencode geht nicht an DeepSeek
 DS_REIN, DS_RAUS = 0.30, 1.20            # Stosszeit-Preis, also eher zu hoch gerechnet
 DS_MAX_TOKENS = 48000                    # Denk-Modell: Reasoning braucht Platz, sonst leere Antwort
 # Nie ans Modell schicken:
-TABU = re.compile(r'(^|/)([^/]*\.env[^/]*|[^/]*credentials[^/]*|[^/]*secret[^/]*|id_rsa[^/]*|id_ed25519[^/]*|[^/]*\.(pem|key|p12|pfx|jks|keystore|sql|gz|zip|sqlite3?|db|log|token)|[^/]*\.bak[^/]*|package-lock\.json|[^/]*\.min\.(js|css))$', re.I)
-GEHEIM = re.compile(r'(ghp_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xai-\w{20,}|AKIA[0-9A-Z]{16}|-----BEGIN[^\n]*PRIVATE KEY-----|(?i:(?:ftp_pass|password|passwd|pass|pwd|secret|token|auth|cookie|session|private|dsn|database_url|api[_-]?key|db_pass)\w*["\']?\s*(?:=>|[:=])\s*["\']?)[^\s"\',;]{8,})')
+# Gleicher Filter wie im Auto-Reviewer, Aenderungen immer an beiden Stellen.
+# var/, data/ und Co. im Hauptordner ganz, tiefer im Baum alles ausser Quellcode (src/data/x.php bleibt pruefbar)
+TABU = re.compile(r'(^(var|data|logs?|_?backups?|restore)/|/(var|data|logs?|_?backups?|restore)/(?!.*\.(php|py|jsx?|tsx?|mjs|css|html?|sh)$)|(^|/)([^/]*\.env[^/]*|[^/]*credentials[^/]*|[^/]*secret[^/]*|id_rsa[^/]*|id_ed25519[^/]*|[^/]*\.(pem|key|p12|pfx|jks|keystore|sql|gz|zip|sqlite3?|db|log|jsonl|token)|[^/]*\.bak[^/]*|package-lock\.json|[^/]*\.min\.(js|css))$)', re.I)
+_NAME = r'(?:ftp_pass|password|passwd|pass|pwd|secret|token|auth|cookie|session|private|dsn|database_url|api[_-]?key|db_pass)\w*'
+GEHEIM = re.compile(
+    r'gh[pousr]_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xai-\w{20,}|nvapi-[\w-]{20,}|pplx-\w{20,}|\b\d{8,10}:AA[\w-]{30,}|AKIA[0-9A-Z]{16}'
+    r'|\bxox[a-z]-[\w-]{10,}|\bxapp-[\w-]{10,}|\bglpat-[\w-]{20,}|\bAIza[\w-]{35}|\bhf_[A-Za-z0-9]{30,}|\bgsk_[A-Za-z0-9]{30,}|\b[srp]k_live_\w{16,}'
+    r'|-----BEGIN[^\n]*PRIVATE KEY-----(?:[\s\S]*?-----END[^\n]*PRIVATE KEY-----|[^\n]*(?:\n[^\n]*?[A-Za-z0-9+/=]{40,}[^\n]*|\n[ \t+\-\"\']*(?:[A-Za-z0-9+/=]{16,}|(?:Proc-Type|DEK-Info):[^\n]*)?(?:\\[nr]|[\s\"\'.,;+\\])*?(?=\n|\Z))*)'
+    r'|\b(?:Bearer|Basic)\s+[\w.~+/=-]{16,}'
+    # name = wert, 'name' => 'wert', $a['name'] = 'wert', define('NAME', 'wert'). $variablen bleiben lesbar.
+    r'|(?P<vor>(?i:(?:define\(\s*["\']\w*?' + _NAME + r'["\']\s*,|' + _NAME + r'["\']?\]?\s*(?:=>|[:=]))'
+    r'\s*(?!\$[A-Za-z_])["\']?(?:(?:Bearer|Basic)\s+)?))'
+    # Wert in Anfuehrungszeichen ganz (auch mit Komma oder Leerzeichen), sonst bis zum naechsten Trenner.
+    # SQL ist kein Geheimnis; ein Passwort darin faengt das Muster fuer sich.
+    r'(?!(?i:SELECT\s[^\n]{0,2000}?\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\s)'
+    r'(?:(?<=["\'])[^"\'\n]{4,}(?=["\'])|[^\s"\',;]{8,})')
 
 ETC = os.environ.get('GLM_ETC', '/etc/glm-reviewer')
 VAR = os.environ.get('GLM_VAR', '/var/lib/glm-reviewer')
@@ -74,6 +88,11 @@ PROMPT = ('Du bist ein strenger Code-Reviewer. Pruefe NUR den Git-Diff unten. De
           'Keine Stilfragen, keine Wuensche nach mehr Text oder Belegen. Lieber ein guter Fund als drei schwache. Du siehst nur den Ausschnitt: Was davon abhaengt, was ausserhalb steht, '
           'kennzeichne als Vermutung. Kein Lob, keine Zusammenfassung, nichts erfinden. Antworte auf Deutsch. '
           'Wenn nichts zu finden ist, schreibe genau: Keine Probleme gefunden.\n\n')
+
+
+def sauber(text):
+    """Ersetzt Geheimnisse. Name und Zeilenzahl bleiben, sonst meldet das Modell fehlende Schluessel."""
+    return GEHEIM.sub(lambda t: (t['vor'] or '') + '[ENTFERNT]' + '\n' * t.group().count('\n'), text)
 
 
 def log(*a):
@@ -225,12 +244,12 @@ def diff_aufbereiten(diff, max_zeichen=MAX_ZEICHEN):
             continue
         m = re.match(r'diff --git "?a/(.*?)"? "?b/(.*?)"?$', block.split('\n', 1)[0])
         namen = m.groups() if m else ('unbekannt',) * 2
-        if not m or any(TABU.search(n) for n in namen) or 'GIT binary patch' in block:
+        if not m or any(TABU.search(n) for n in namen) or re.search(r'(?m)^(GIT binary patch|Binary files .* differ$)', block):
             weg.append(namen[1] + ' (ausgeschlossen)')
         elif laenge + len(block) > max_zeichen:
             weg.append(namen[1] + ' (zu lang)')
         else:
-            teile.append(GEHEIM.sub('[ENTFERNT]', block))
+            teile.append(sauber(block))
             laenge += len(block)
     return ''.join(teile), weg
 
@@ -369,7 +388,7 @@ def bearbeiten(job, optionen=None):
                    'mit': m, 'kosten': reserve(m, o), 'ergebnis': 'offen', 'manuell': True}
         s['versuche'].append(versuch)
         speichern(s)
-        frage = PROMPT + f'PR: {pr["title"]}\n\n{text}'
+        frage = PROMPT + f'PR: {sauber(pr["title"])}\n\n{text}'
         try:
             antwort, versuch['kosten'], r, a = (
                 ollama(frage, denken) if m == 'GLM' else deepseek_fragen(frage))
