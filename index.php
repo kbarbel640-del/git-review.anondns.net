@@ -152,6 +152,62 @@ function reviewStatusText(string $state): string {
         'PENDING' => 'offen'][$state] ?? $state;
 }
 function page(string $title, string $body): void {
+    $hud = <<<'HUD'
+
+*{box-sizing:border-box}body{--c:#66f6ff;--a:#ffbf65;--mut:#9baec1;--line:#253848;background:#060c14;color:#eaf6ff;margin:0;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}body.v{--c:#c7a0ff}header,nav,.row,.spread{display:flex;align-items:center;gap:14px}.spread,header{justify-content:space-between}header{height:74px;border-bottom:1px solid var(--line);padding:0 4vw;background:#09121d}strong{letter-spacing:.13em}svg{vertical-align:middle}small,.tag,code,button,select{font:14px/1.5 monospace}small,code,.mut{color:var(--mut)}button,select,input{font-size:14px;background:#0d1b28;color:inherit;border:1px solid #304658;border-radius:4px;padding:10px 14px;cursor:pointer;min-height:44px}button:hover,select:hover,:focus-visible{outline:1px solid var(--c)}button:disabled{opacity:.62;cursor:default;outline:none}main{max-width:1510px;width:92%;margin:auto;padding-bottom:50px}.cyan,.tag{color:var(--c)}.amber{color:var(--a)}.red{color:#ff8790}.green{color:#70edbd}.tag{letter-spacing:.12em;font-size:13px;text-transform:uppercase}.hero{padding:36px 0 26px;display:flex;justify-content:space-between;align-items:end;gap:14px;flex-wrap:wrap}h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,3vw,48px);letter-spacing:-.05em;line-height:1.3}.totals{display:flex;gap:28px}.totals b{font:26px monospace;display:block}.workspace{display:grid;grid-template-columns:34% 1fr;gap:20px;align-items:start}.review,aside,dialog{background:#0b1521;border:1px solid var(--line);border-radius:6px;min-width:0}aside{overflow:hidden}.pad{padding:22px}.controls{padding:16px;display:grid;gap:12px}input[type=search]{width:100%;background:#070f18;cursor:text}nav{gap:4px}nav button{flex:1;padding:6px;border:0;background:transparent;color:var(--mut)}nav button[aria-pressed=true]{background:#163041;color:var(--c)}.pr{display:block;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;background:transparent;padding:17px 20px;font-family:inherit}.pr[aria-current=true]{background:linear-gradient(95deg,color-mix(in srgb,var(--c) 12%,#09121e),#0b1722);box-shadow:inset 3px 0 var(--c)}.pr b{display:block;margin-top:7px;font-size:16px;font-weight:550}.pr:hover{background:#122535;outline-offset:-2px}.pr small{font-size:13px}.spread{flex-wrap:wrap}.feature{background:radial-gradient(ellipse at 68% 80%,#10304588,transparent 65%),linear-gradient(90deg,#17293b55 1px,transparent 1px),linear-gradient(#17293b55 1px,transparent 1px);background-size:auto,28px 28px,28px 28px;border-top:2px solid var(--c);border-radius:5px 5px 0 0}.feature h2{font-size:clamp(23px,2vw,34px);letter-spacing:-.035em;margin:10px 0}.diagram{width:100%;display:block;margin:18px auto 0;max-height:184px}.models{display:grid;grid-template-columns:1fr 1fr;border-block:1px solid var(--line)}.models>div+div{border-left:1px solid var(--line)}.models button{width:100%;margin-top:12px}.models p{font-size:15px;min-height:50px;margin:12px 0 0;color:#bdcddd}.action{color:var(--c);border-color:color-mix(in srgb,var(--c) 48%,#101924);background:color-mix(in srgb,var(--c) 7%,#07111b)}summary{cursor:pointer;padding:12px 0}details{border-top:1px solid var(--line)}details p{padding:0 0 16px;color:#c3d3de}h3{font-size:18px}.logs h3{margin-bottom:14px}dialog{width:min(460px,94%);color:inherit;padding:26px}dialog::backdrop{background:#030912cc}dialog p{margin:16px 0}dialog button{width:100%}#msg{padding:12px 18px;background:#221d18;color:#ffd392;border-left:3px solid var(--a);margin:0 0 20px;font-size:15px}.demo{border:1px dashed #536779;padding:4px 9px}.logo{color:var(--c);filter:drop-shadow(0 0 7px #49ddef55)}.toplink{border:0;background:none;color:var(--mut)}.path{stroke-dasharray:6 17;animation:flow 3s linear infinite}@keyframes flow{to{stroke-dashoffset:-92}}@media(prefers-reduced-motion:reduce){.path{animation:none}}@media(max-width:1000px){.workspace{grid-template-columns:38% 1fr}.pad{padding:16px}.totals{gap:16px}.models{grid-template-columns:1fr}.models>div+div{border:0;border-top:1px solid var(--line)}}@media(max-width:760px){.workspace{display:flex;flex-direction:column}.workspace>*{width:100%}#list{max-height:212px;overflow:auto}.hero{padding:20px 0}.totals{justify-content:space-between;width:100%}header{height:auto;flex-wrap:wrap;padding:12px 4vw;gap:8px}header .row{gap:8px}header strong{font-size:14px}.tag,small,code{font-size:12px}.diagram{margin-top:8px}.pr{padding:12px 16px}select{max-width:145px}.models p{min-height:0}main{width:94%}.controls{padding:10px}.totals b{font-size:21px}}
+
+[hidden]{display:none!important}body{padding:0}.wrap{max-width:1510px;margin:26px auto 0}a,a.optionslink{color:var(--c)}.top,.row{flex-wrap:wrap}.top{margin:0 0 16px}.card,.savebar,pre{background:var(--panel,#0b1521);border-color:var(--line);border-radius:5px}.card{max-width:100%;overflow-wrap:anywhere}.review{padding:0;margin:0;overflow:hidden}.feature>.row:first-child{justify-content:space-between}.feature strong{font:15px monospace;color:var(--c)}.feature a{width:100%;color:#eaf6ff;font-size:clamp(22px,2vw,32px);font-weight:bold;line-height:1.24;letter-spacing:-.03em}.chip{background:#101f2c;border:1px solid #304658;border-radius:4px;padding:6px 10px}.chip.aktiv{color:var(--c);background:#173243;border-color:var(--c)}.chip.fresh{color:#70edbd}.chip.stale{color:var(--a)}.meta,.legend,.muted,label{color:#adbed1}.models{margin:0;gap:0}.model{padding:20px}.models button:not(:disabled),button.secondary{color:var(--c);background:#112635;border-color:#376374}.models button:disabled{background:#16222b;color:#b6c8d6}.status,.keep{white-space:normal}.banner,.banner.warn{background:#142733;border:0;border-left:3px solid var(--c);border-radius:0}.banner.warn{background:#271e14;border-color:var(--a)}.workspace{margin-top:20px}#detail{min-width:0}#list{max-height:65vh;overflow:auto}aside{position:sticky;top:10px}.totals{display:flex;gap:18px}.totals b{font-size:20px}.totals small{font-size:13px}.top .row{gap:10px}input{max-width:100%}input[type=password]{width:min(380px,100%)}.feature .row{gap:8px}.wrap:not(:has(.top)){max-width:980px}.wrap:has(input[type=password]){max-width:460px;margin-top:10vh}.wrap h1{overflow-wrap:anywhere}.wrap .row{overflow-wrap:anywhere}.controls nav{flex-wrap:wrap}.controls input{min-width:0}.controls{grid-template-columns:minmax(0,1fr)}@media(max-width:760px){aside{position:static}#list{max-height:210px}.top a.optionslink{white-space:normal}.totals{gap:16px}.feature,.model{padding:14px}.top .row{flex-wrap:wrap}.wrap{margin-top:16px}}
+.controls nav{display:grid;grid-template-columns:1fr 1fr 1.65fr;gap:2px}.controls nav button{min-width:0;padding:6px 2px;font-size:13px}.headmeta+.row,.banner+.row{margin:14px 0 10px}.feature .meta{margin:6px 0 10px}.model strong,.feature strong{letter-spacing:normal}.model button{margin:10px 0}.model form:after{content:"Neuer Lauf kann Kosten auslösen";font-size:13px;color:var(--mut)}.model form:has(button:disabled):after{display:none}.wrap .top .optionslink{border-radius:4px;padding:8px 12px}.wrap .top .optionslink:hover{background:#193046}.controls input::placeholder{color:#99abbc}.workspace aside{max-height:calc(100vh - 20px);display:flex;flex-direction:column}.workspace aside #list{min-height:0}.wrap .chip{overflow-wrap:anywhere;white-space:normal}.wrap .top button{min-width:0}.review .feature a{overflow-wrap:anywhere}.review .model button{min-width:0}.wrap .totals{gap:22px}
+HUD;
+    $script = <<<'SCRIPT'
+
+const $=id=>document.getElementById(id);
+const theme=$('theme');
+function applyTheme(){document.body.classList.toggle('v',theme.selectedIndex===1)}
+try{theme.selectedIndex=localStorage.getItem('git-review-theme')==='v'?1:0}catch{}
+applyTheme();
+theme.onchange=()=>{applyTheme();try{localStorage.setItem('git-review-theme',theme.selectedIndex?'v':'i')}catch{}};
+const active=s=>['Wartet','Läuft'].includes(s),tone=s=>s==='Fertig'?'green':s==='Fehler'?'red':s==='Läuft'?'cyan':s==='Wartet'||s==='Veraltet'?'amber':'mut';
+function graph(d){return '<svg class=diagram viewBox="0 0 640 158" role=img aria-label="Commit verzweigt zu GLM und DeepSeek"><defs><filter id=g x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter></defs><g stroke="var(--c)" fill="none"><path d="M40 79H220" stroke-width="2"/>'+[0,1].map(i=>{let y=i?125:33,s=d[5+i],p='M220 79 H258 L304 '+y+' H465';return '<g class="'+tone(s)+'" stroke="currentColor"><path d="'+p+'" opacity=".5" stroke-width="2"/>'+(active(s)?'<path class=path d="'+p+'" stroke-width="3"/>':'')+'<circle cx="465" cy="'+y+'" r="11" fill="currentColor" filter="url(#g)" opacity=".55"/><circle cx="465" cy="'+y+'" r="6" fill="currentColor"/><text x="487" y="'+(y+6)+'" fill="currentColor" stroke="none" font-family="monospace" font-size="18">'+(i?'DeepSeek':'GLM')+'</text></g>'}).join('')+'<circle cx="40" cy="79" r="6" fill="#091525"/><circle cx="130" cy="79" r="6" fill="#091525"/><circle cx="220" cy="79" r="24" opacity=".3"/><circle cx="220" cy="79" r="15" fill="var(--c)" filter="url(#g)"/><circle cx="220" cy="79" r="8" fill="#edffff"/><text x="198" y="126" font-family="monospace" font-size="17" stroke="none" fill="var(--c)">HEAD</text></g></svg>'}
+
+const cards=[...document.querySelectorAll('.review')];
+if(cards.length){
+ const shell=document.createElement('div');
+ shell.className='workspace';
+ shell.innerHTML='<aside><div class="controls"><input type="search" aria-label="PR-Liste filtern" placeholder="Repository, Titel oder #Nummer"><nav><button>Alle</button><button>Aktiv</button><button>Prüfbedarf</button></nav></div><div id="list"></div></aside><div id="detail"></div>';
+ const totals=document.createElement('div');totals.className='totals';
+ const entries=cards.map((card,i)=>{
+  const key=card.querySelector('strong').textContent,title=card.querySelector('a').textContent;
+  const states=[...card.querySelectorAll('.model')].map(m=>m.dataset.state);
+  const state=states.find(active)||states.find(s=>['Fehler','Veraltet'].includes(s))||states.find(s=>s==='Offen')||'Fertig';
+  const btn=document.createElement('button');btn.className='pr';btn.innerHTML='<span class="spread"><code></code><small></small></span><b></b>';
+  btn.querySelector('code').textContent=key;btn.querySelector('b').textContent=title;
+  const label=btn.querySelector('small');label.textContent=state;label.className=tone(state);
+  btn.onclick=()=>{chosen=i;render();if(innerWidth<=760)card.scrollIntoView({block:'start'})};
+  card.querySelector('.feature').insertAdjacentHTML('beforeend',graph({5:states[0],6:states[1]}));
+  shell.querySelector('#list').append(btn);
+  return {key,card,btn,search:(key+' '+title).toLowerCase(),state,i};
+ });
+ cards[0].before(shell);
+ const msg=new URLSearchParams(location.search).get('msg')||'';
+ let chosen=entries.find(e=>msg.includes(' '+e.key+' '))?.i??0,mode=0;
+ const input=shell.querySelector('input'),filters=[...shell.querySelectorAll('nav button')];
+ const empty=document.createElement('p');empty.className='pad';empty.textContent='Keine Treffer. Suche oder Filter ändern.';shell.querySelector('#detail').append(empty,...cards);
+ function render(){
+  const visible=entries.filter(e=>e.search.includes(input.value.trim().toLowerCase())&&(!mode||(mode===1?active(e.state):['Fehler','Veraltet','Offen'].includes(e.state))));
+  if(!visible.some(e=>e.i===chosen))chosen=visible[0]?.i;
+  empty.hidden=visible.length>0;
+  entries.forEach(e=>{e.btn.hidden=!visible.includes(e);e.btn.setAttribute('aria-current',String(e.i===chosen));e.card.hidden=e.i!==chosen});
+  filters.forEach((b,i)=>b.setAttribute('aria-pressed',String(mode===i)));
+ }
+ filters.forEach((b,i)=>b.onclick=()=>{mode=i;render()});input.oninput=render;
+ totals.innerHTML=[['PRs',entries.length],['Aktiv',entries.filter(e=>active(e.state)).length],['Geprüft',entries.filter(e=>e.state==='Fertig').length]].map(([k,n])=>'<div><b>'+n+'</b><small>'+k+'</small></div>').join('');
+ document.querySelector('.top h1').after(totals);
+ if(!new URLSearchParams(location.search).has('q'))document.querySelector('.serversearch').hidden=true;
+ render();if(chosen>0){const list=shell.querySelector('#list');list.scrollTop=entries[chosen].btn.offsetTop-entries[0].btn.offsetTop;}
+}
+
+SCRIPT;
     echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>' . h($title) . ' — git-review</title><style>'
@@ -201,7 +257,7 @@ function page(string $title, string $body): void {
         . '.stats b{font-size:17px;color:#fff}.stats span{color:#b5b5b5;font-size:13.5px;display:block}'
         . '.savebar{position:sticky;bottom:0;background:#1a1a1a;padding:12px 0 4px;margin-top:14px;border-top:1px solid #333}'
         . 'pre{white-space:pre-wrap;word-break:break-word;background:#141414;padding:12px;border-radius:8px}'
-        . '</style></head><body><div class="wrap">' . $body . '</div></body></html>';
+        . $hud . '</style></head><body><header><div class=row><svg class=logo width=36 height=38 viewBox="0 0 36 38" fill=none stroke=currentColor stroke-width=2.7><path d="M3 10 18 2 33 10V28L18 36 3 28Z M13 11V27M13 21Q24 21 24 11"/><circle cx=13 cy=11 r=2/><circle cx=24 cy=11 r=2/><circle cx=13 cy=27 r=2/></svg><strong>GIT REVIEW</strong></div><div class=row><select aria-label=Design id=theme><option>Ion Command</option><option>Neural Flux</option></select></div></header><main class="wrap">' . $body . '</main><script>' . $script . '</script></body></html>';
 }
 
 // --- Import-Endpunkt fuer den Sync (Runner), Token-geschuetzt ---
@@ -511,7 +567,7 @@ $geladen = (new DateTime('now', new DateTimeZone('Europe/Berlin')))->format('d.m
 
 $body = '<div class="top"><h1>Offene Pull Requests</h1>'
     . '<span class="row"><a class="optionslink" href="./?action=options">'
-    . 'Optionen: Limits für Auto und Knopf</a>'
+    . 'Optionen und Limits</a>'
     . '<form class="inline" method="post" action="?action=logout">'
     . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
     . '<button class="secondary">Abmelden</button></form></span></div>'
@@ -526,7 +582,7 @@ $msg = trim((string)($_GET['msg'] ?? ''));
 if ($msg !== '') {
     if (str_contains($msg, 'wartet') && $aktivGesamt === 0) {
         $body .= '<div class="banner">Auftrag ist nicht mehr in der Warteschlange, '
-            . 'Ergebnis steht bei der Karte.</div>';
+            . 'Status und Ergebnis stehen beim jeweiligen PR.</div>';
     } else {
         $warn = str_contains($msg, 'abgelaufen') || str_contains($msg, 'läuft schon')
             || str_contains($msg, 'nicht für zeit') || str_contains($msg, 'nicht im aktuellen');
@@ -540,7 +596,7 @@ foreach ($counts as $c) {
         . '" href="?repo=' . h(urlencode($c['repo'])) . '">'
         . h($c['repo']) . ' · ' . (int)$c['c'] . '</a>';
 }
-$body .= '</p><form method="get" class="row"><input name="q" placeholder="Suchen" value="'
+$body .= '</p><form method="get" class="row serversearch"><input name="q" placeholder="Suchen" value="'
     . h($q) . '"><button class="secondary">Suchen</button></form>'
     . '<p class="legend">Review-Chips: grün = Review zum aktuellen Head, '
     . 'gelb = Review zu einem älteren Head, '
@@ -549,7 +605,7 @@ $body .= '</p><form method="get" class="row"><input name="q" placeholder="Suchen
 if (!$prs) { $body .= '<div class="card">Keine offenen PRs im aktuellen Stand.</div>'; }
 foreach ($prs as $pr) {
     $revs = json_decode($pr['reviewers'], true) ?: [];
-    $body .= '<div class="card"><div class="row"><strong>' . h($pr['repo'])
+    $body .= '<div class="card review"><div class="feature pad"><div class="row"><strong>' . h($pr['repo'])
         . ' #' . (int)$pr['number'] . '</strong>'
         . ($pr['draft'] ? ' <span class="chip">Entwurf</span>' : '')
         . ' <a href="' . h($pr['url']) . '" target="_blank" rel="noopener">'
@@ -570,7 +626,7 @@ foreach ($prs as $pr) {
             . h($name) . ': ' . h(reviewStatusText((string)($r['state'] ?? ''))) . ' · '
             . ($frisch ? 'frisch' : 'veraltet') . '</span> ';
     }
-    $body .= '</p><div class="models">';
+    $body .= '</p></div><div class="models">';
     // Review-Knoepfe + letzter Auftrag je Modell, GLM links, DeepSeek rechts
     foreach (['glm' => 'GLM', 'deepseek' => 'DeepSeek'] as $model => $label) {
         $job = $jobs[$pr['repo'] . '#' . $pr['number'] . ':' . $model] ?? null;
@@ -582,7 +638,10 @@ foreach ($prs as $pr) {
         } elseif ($aktiv) {
             $grund = 'Auftrag ' . statusText($job['status']);
         }
-        $body .= '<div class="model"><form method="post" action="?action=enqueue">'
+        $state = ($model === 'deepseek' && $pr['repo'] === 'zeit') ? 'Gesperrt'
+            : (!$job ? 'Offen' : ($job['head_sha'] !== $pr['head_sha'] ? 'Veraltet'
+            : (['fertig'=>'Fertig','laeuft'=>'Läuft','wartet'=>'Wartet','fehlgeschlagen'=>'Fehler'][$job['status']] ?? 'Offen')));
+        $body .= '<div class="model" data-state="' . h($state) . '"><div class="spread"><h2>' . h($label) . '</h2><small>' . h($state) . '</small></div><form method="post" action="?action=enqueue">'
             . '<input type="hidden" name="csrf" value="' . h(csrf()) . '">'
             . '<input type="hidden" name="repo" value="' . h($pr['repo']) . '">'
             . '<input type="hidden" name="number" value="' . (int)$pr['number'] . '">'
